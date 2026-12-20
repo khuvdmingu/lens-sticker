@@ -55,7 +55,7 @@ fun AboutScreen(onBack: () -> Unit) {
             listOf(
                 Kind.EARLY to "셔틀이 지나는 곳. 미리 챙기라고 가볍게 톡 톡",
                 Kind.ENTRY to "회사 입구 쪽. 거의 다 왔다고 톡톡 톡톡",
-                Kind.FOOD to "밥 받는 곳. 입구 알림 2분 뒤부터, 나오면서 붙이라고",
+                Kind.FOOD to "다른 건물에서 밥 받을 때. 들른 날만, 나오면서 붙이라고",
                 Kind.TOWER to "타워 안. 게이트 전에 붙이라고 뚜우 뚜우",
                 Kind.GATE to "게이트 앞. 가장 세게 울리고 3분 뒤 한 번 더",
             ).forEach { (k, text) ->

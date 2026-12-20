@@ -5,6 +5,7 @@ import android.content.Context
 /**
  * 테스터(앱 주인) 회사 기준 기본 경로. 2026-12-20 사용자 결정으로 코드에 넣었다 (저장소는 비공개).
  * 좌표는 OpenStreetMap 건물 윤곽 중심과 정류장 자리에서 가져왔고, 입구는 짐작이다.
+ * 밥은 D,E동에서 받는 날도, B타워 지하에서 받는 날도 있다. B타워 지하는 타워 알림이 맡는다 (같은 자리라 따로 두지 않음).
  * 현장에서 '여기가 ○○예요'로 기록하면 그 지점은 정확한 자리와 와이파이로 바뀐다.
  * 저장소를 공개하거나 앱을 남에게 줄 때는 이 파일을 비운다.
  */
@@ -22,7 +23,6 @@ object DefaultRoute {
         Gate("양재 시민의 숲", 37.470277, 127.035879, 0f, emptyList(), now, Kind.EARLY, 600),
         Gate("미래기술육성센터 입구", 37.465100, 127.025200, 0f, emptyList(), now, Kind.ENTRY, 200),
         Gate("D,E동 식당", 37.466527, 127.023101, 0f, emptyList(), now, Kind.FOOD, 70),
-        Gate("A,B타워 지하 식당", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.FOOD, 90),
         Gate("B타워", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.TOWER, 90),
         Gate("게이트", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.GATE, 30),
     )

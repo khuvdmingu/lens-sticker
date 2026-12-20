@@ -104,7 +104,7 @@ object Reminder {
         kind == Kind.EARLY -> "🚌 $place 지나는 중 👀" to "📸 ${sides} 스티커 챙길 시간이에요. 곧 회사예요!"
         kind == Kind.ENTRY -> "🏁 $place, 거의 다 왔어요 ✋" to "📸 ${sides} 스티커를 미리 꺼내 두세요"
         kind == Kind.FOOD -> "🍱 밥 받고 나오면서 붙여요 🙌" to "📸 ${sides}에 스티커 붙이고 올라가요"
-        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요!"
+        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요! 지하에서 밥 받으면 받고 올라가면서요"
         else -> "🚨🚪 $place 앞이에요! 🚪🚨" to "🔒📸 ${sides} 스티커 붙였는지 꼭 봐요"
     }
 
