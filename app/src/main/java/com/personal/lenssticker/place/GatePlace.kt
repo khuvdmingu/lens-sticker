@@ -13,15 +13,18 @@ import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.personal.lenssticker.data.Gate
+import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
+import kotlin.math.max
 
 /**
- * 게이트 울타리. 뗌이면서 평일 알림 시간 안일 때만 켜고, 그 밖에는 지운다 (배터리).
- * 게이트마다 큰 울타리 1km 와 안쪽 울타리 250m. 들어오면 [GeofenceReceiver] 가 정밀 위치를 잠깐 켠다.
+ * 경로 울타리. 뗌이면서 평일 알림 시간 안일 때만 켜고, 그 밖에는 지운다 (배터리).
+ * 회사(게이트) 둘레 2.5km 큰 울타리 하나와 지점마다 작은 울타리. 들어오면 [GeofenceReceiver] 가
+ * 정밀 위치를 잠깐 켠다. 정밀 위치가 쉬다가도 다음 지점 울타리에서 다시 켜진다.
  */
 object GatePlace {
-    const val OUTER_M = 1000f
+    const val WAKE_M = 2500f
     const val INNER_M = 250f
 
     fun hasFine(ctx: Context) = granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -55,12 +58,16 @@ object GatePlace {
                 client.removeGeofences(pending(app))
                 if (wasOn) {
                     Store.setFenceOn(app, false)
-                    Store.log(app, "게이트 울타리를 껐어요")
+                    Store.log(app, "경로 울타리를 껐어요")
                 }
                 return
             }
-            val fences = s.gates.flatMapIndexed { i, g ->
-                listOf(fence("g$i-outer", g, OUTER_M), fence("g$i-inner", g, INNER_M))
+            val anchor = s.gates.lastOrNull { it.kind == Kind.GATE }
+                ?: s.gates.lastOrNull { it.kind == Kind.TOWER }
+                ?: s.gates.last()
+            val fences = listOf(fence("wake", anchor, WAKE_M)) + s.gates.mapIndexed { i, g ->
+                // 100m 아래 울타리는 잘 안 맞아서 넉넉히 잡고, 정확한 판단은 정밀 위치가 한다
+                fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat())
             }
             val req = GeofencingRequest.Builder()
                 // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우)
@@ -69,7 +76,7 @@ object GatePlace {
                 .build()
             client.addGeofences(req, pending(app))
                 .addOnSuccessListener {
-                    if (!wasOn) Store.log(app, "게이트 울타리를 켰어요 (${s.gates.size}곳)")
+                    if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${s.gates.size}곳)")
                     Store.setFenceOn(app, true)
                 }
                 .addOnFailureListener { e ->
@@ -89,7 +96,7 @@ object GatePlace {
         .setNotificationResponsiveness(30_000)
         .build()
 
-    /** 가장 가까운 게이트와 거리(m) */
+    /** 가장 가까운 지점과 거리(m) */
     fun nearest(gates: List<Gate>, lat: Double, lng: Double): Pair<Gate, Float>? = gates
         .map { g -> g to distance(lat, lng, g.lat, g.lng) }
         .minByOrNull { it.second }

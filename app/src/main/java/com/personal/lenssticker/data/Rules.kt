@@ -17,9 +17,21 @@ object Rules {
 
     fun today(): String = LocalDate.now().toString()
 
-    /** 지금 게이트를 살펴야 하나: 뗌, 게이트 있음, 평일 알림 시간, 오늘 아직 안 울림 */
+    /** 지금 경로를 살펴야 하나: 뗌, 지점 있음, 평일 알림 시간, 오늘 마지막 단계 아직 안 울림 */
     fun shouldWatch(s: Snap): Boolean =
         s.armed && s.gates.isNotEmpty() && inWindow(s) && s.remindedDay != today()
+
+    /** 오늘 알린(또는 지나친) 단계 */
+    fun stagesToday(s: Snap): Set<Kind> = if (s.stageDay == today()) s.stages else emptySet()
+
+    /** 오늘은 타워 전까지 조용히 하기로 했나 */
+    fun holdToday(s: Snap): Boolean = s.holdDay == today()
+
+    /** 경로에서 마지막으로 알릴 단계 (보통 게이트). 이게 울리면 오늘은 끝 */
+    fun finalKind(s: Snap): Kind? = s.gates.maxByOrNull { it.kind.ordinal }?.kind
+
+    /** '타워에서 붙일게요' 단추에 쓸 타워 이름 */
+    fun towerName(s: Snap): String? = s.gates.firstOrNull { it.kind == Kind.TOWER }?.name
 
     /** 다음 알림 시간의 시작이나 끝 (그때 울타리를 켜거나 지운다) */
     fun nextBoundary(s: Snap, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
@@ -45,6 +57,13 @@ object Rules {
         val c = word.trim().lastOrNull() ?: return "을"
         if (c !in '가'..'힣') return "을"
         return if ((c - '가') % 28 != 0) "을" else "를"
+    }
+
+    /** 받침이 있으면 '이에요', 없으면 '예요' (한글이 아니면 '예요') */
+    fun iEyo(word: String): String {
+        val c = word.trim().lastOrNull() ?: return "예요"
+        if (c !in '가'..'힣') return "예요"
+        return if ((c - '가') % 28 != 0) "이에요" else "예요"
     }
 
     private val whenFmt = SimpleDateFormat("M월 d일 a h:mm", Locale.KOREAN)

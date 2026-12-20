@@ -1,6 +1,7 @@
 package com.personal.lenssticker.ui
 
 import android.Manifest
+import android.location.Location
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -30,16 +33,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.personal.lenssticker.Sticker
+import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.data.Window
 import com.personal.lenssticker.detect.PhotoScanner
+import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.remind.Reminder
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit) {
+fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val s by remember { Store.flow(app) }.collectAsState()
@@ -63,7 +68,10 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         VGap(12.dp)
-        Txt("렌즈 스티커", Type.Display, modifier = Modifier.padding(horizontal = 4.dp))
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt("렌즈 스티커", Type.Display, modifier = Modifier.weight(1f))
+            LinkButton("앱 설명", color = Ink.TextSoft, onClick = onAbout)
+        }
         VGap(16.dp)
         StatusCard(s, onCheck)
         VGap(12.dp)
@@ -83,7 +91,7 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit) {
             )
             VGap(12.dp)
         }
-        GateCard(s, onGate)
+        RouteCard(s, onGate)
         VGap(12.dp)
         WindowCard(s)
         VGap(12.dp)
@@ -110,12 +118,20 @@ private fun StatusCard(s: Snap, onCheck: () -> Unit) {
             Txt("${Rules.whenText(s.armedAt)} $how (${Rules.sidesText(s.front, s.back)})", Type.Soft)
             VGap(4.dp)
             val next = when {
-                s.gates.isEmpty() -> "게이트를 정하면 평일 아침 게이트 앞에서 진동으로 알려 드려요."
-                s.remindedDay == Rules.today() -> "오늘은 게이트 앞에서 알려 드렸어요."
-                s.window == Window.ALLDAY -> "평일에 게이트 앞에 오면 진동으로 알려 드려요."
-                else -> "평일 ${s.window.label} 사이 게이트 앞에 오면 진동으로 알려 드려요."
+                s.gates.isEmpty() -> "회사 가는 길을 정하면 평일 아침 지점마다 진동으로 알려 드려요."
+                s.remindedDay == Rules.today() -> "오늘은 마지막 지점까지 알려 드렸어요."
+                s.window == Window.ALLDAY -> "평일에 회사 가는 길 지점마다 진동으로 알려 드려요."
+                else -> "평일 ${s.window.label} 사이, 회사 가는 길 지점마다 진동으로 알려 드려요."
             }
             Txt(next, Type.Soft)
+            val kinds = s.gates.map { it.kind }.distinct().sortedBy { it.ordinal }
+            if (kinds.isNotEmpty()) {
+                val done = Rules.stagesToday(s)
+                VGap(8.dp)
+                val line = kinds.joinToString("   ") { k -> if (k in done) "${k.emoji}✓" else k.emoji }
+                Txt("오늘  $line", Type.Label)
+                if (Rules.holdToday(s)) Txt("⏭ 오늘은 ${Rules.towerName(s) ?: "타워"}에서 붙이기로 했어요", Type.Meta)
+            }
             VGap(16.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("붙였는지 확인", Modifier.weight(1f), tone = Tone.PRIMARY, onClick = onCheck)
@@ -146,8 +162,8 @@ private fun ReadyCard(
         Txt("준비", Type.Section)
         VGap(8.dp)
         ReadyRow(r.media, "사진과 영상 보기", "새 사진으로 뗀 걸 알아요. '모두 허용'이어야 해요", "허용", askMedia)
-        ReadyRow(r.fine, "정확한 위치", "게이트를 저장하고 가까이 왔는지 봐요", "허용", askFine)
-        ReadyRow(r.background, "위치 항상 허용", "앱을 안 열어도 게이트 앞에서 알려요", "허용", askBackground)
+        ReadyRow(r.fine, "정확한 위치", "회사 가는 길 지점을 저장하고 가까이 왔는지 봐요", "허용", askFine)
+        ReadyRow(r.background, "위치 항상 허용", "앱을 안 열어도 지점마다 알려요", "허용", askBackground)
         ReadyRow(r.notify, "알림", "진동 알림이 워치로도 가요", "허용", askNotify)
         ReadyRow(r.battery, "배터리 제한 없음", "삼성 '잠자는 앱'에 들어가지 않게요. 평소에는 아무 일도 안 해요", "바꾸기") { Ready.openBattery(ctx) }
         ReadyRow(r.locationOn, "폰 위치 켜짐", "빠른 설정의 위치가 켜져 있어야 해요", "켜기") { Ready.openLocationSettings(ctx) }
@@ -173,31 +189,66 @@ private fun ReadyRow(ok: Boolean, title: String, why: String, action: String, on
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GateCard(s: Snap, onGate: () -> Unit) {
+private fun RouteCard(s: Snap, onGate: () -> Unit) {
     val ctx = LocalContext.current
+    var inside by remember { mutableStateOf(false) }
+    var me by remember { mutableStateOf<Location?>(null) }
+    var meText by remember { mutableStateOf("") }
     CardBox {
-        Txt("게이트", Type.Section)
+        Txt("회사 가는 길", Type.Section)
         VGap(8.dp)
         if (s.gates.isEmpty()) {
-            Txt("아직 없어요. 게이트 바로 앞에 서서 저장하면 가장 정확해요.", Type.Soft)
-        }
-        s.gates.forEachIndexed { i, g ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Txt(g.name, Type.Label)
-                    val acc = if (g.accM > 0f) "정확도 약 ${g.accM.toInt()}m" else "좌표로 넣음"
-                    Txt("$acc, 와이파이 ${g.wifi.size}개, ${Rules.shortText(g.savedAt)}", Type.Meta)
+            Txt("아직 없어요. '경로 정하기'에서 한 번에 넣거나, 그 자리에 서서 하나씩 저장해요.", Type.Soft)
+        } else {
+            RouteMap(s.gates, s.alertM, me, inside)
+            VGap(12.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Chip("전체", !inside) { inside = false }
+                HGap(8.dp)
+                Chip("회사 안", inside) { inside = true }
+                Spacer(Modifier.weight(1f))
+                LinkButton("📍 내 위치") {
+                    if (!GatePlace.hasFine(ctx)) {
+                        meText = "위치 권한을 먼저 허용해 주세요."
+                        return@LinkButton
+                    }
+                    meText = "위치를 찾는 중이에요"
+                    currentFix(ctx) { loc ->
+                        me = loc
+                        meText = if (loc == null) {
+                            "위치를 못 잡았어요."
+                        } else {
+                            val n = GatePlace.nearest(s.gates, loc.latitude, loc.longitude)
+                            val acc = if (loc.hasAccuracy()) " (정확도 ${loc.accuracy.toInt()}m)" else ""
+                            n?.let { (g, d) -> "가장 가까운 곳: ${g.kind.emoji} ${g.name} ${d.toInt()}m$acc" } ?: "위치를 잡았어요$acc"
+                        }
+                    }
                 }
-                LinkButton("지우기", color = Ink.Danger) {
-                    Store.removeGate(ctx, i)
-                    Sticker.rearm(ctx)
+            }
+            if (meText.isNotEmpty()) {
+                VGap(4.dp)
+                Txt(meText, Type.Meta)
+            }
+            VGap(8.dp)
+            s.gates.withIndex().sortedBy { it.value.kind.ordinal }.forEach { (i, g) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(g.kind.emoji, Type.Title)
+                    HGap(12.dp)
+                    Column(Modifier.weight(1f)) {
+                        Txt(g.name, Type.Label)
+                        val acc = if (g.accM > 0f) "정확도 ${g.accM.toInt()}m" else "좌표로 넣음"
+                        Txt("${g.kind.label}, 반경 ${g.radius(s.alertM)}m, $acc, 와이파이 ${g.wifi.size}개", Type.Meta)
+                    }
+                    LinkButton("지도") { openInMaps(ctx, g) }
+                    LinkButton("지우기", color = Ink.Danger) {
+                        Store.removeGate(ctx, i)
+                        Sticker.rearm(ctx)
+                    }
                 }
             }
         }
-        if (s.gates.size < Store.GATE_MAX) {
-            VGap(8.dp)
-            PillButton(if (s.gates.isEmpty()) "게이트 정하기" else "게이트 더하기", Modifier.fillMaxWidth(), onClick = onGate)
-        }
+        VGap(8.dp)
+        PillButton(if (s.gates.isEmpty()) "경로 정하기" else "지점 더하기, 고치기", Modifier.fillMaxWidth(), onClick = onGate)
         VGap(16.dp)
         Txt("게이트까지 남았을 때 알릴 거리", Type.Label)
         VGap(8.dp)
@@ -207,7 +258,7 @@ private fun GateCard(s: Snap, onGate: () -> Unit) {
             }
         }
         VGap(8.dp)
-        Txt("걸어서 60m는 1분쯤 전이에요. 게이트를 지난 뒤 울리면 늘려 주세요.", Type.Meta)
+        Txt("걸어서 60m는 1분쯤 전이에요. 건물 안이라 위치가 흐리면 타워 알림 2분 뒤에 게이트 알림을 보내요.", Type.Meta)
     }
 }
 
@@ -227,17 +278,22 @@ private fun WindowCard(s: Snap) {
             }
         }
         VGap(8.dp)
-        Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 월요일 아침에 알려요.", Type.Meta)
+        Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 월요일 아침에 알려요. 알림은 소리 없이 진동만 와요.", Type.Meta)
     }
 }
 
 @Composable
 private fun LogCard(s: Snap) {
     val ctx = LocalContext.current
+    var preview by remember { mutableIntStateOf(0) }
     CardBox {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt("기록", Type.Section, modifier = Modifier.weight(1f))
-            LinkButton("진동 시험") { Reminder.test(ctx) }
+            val kinds = s.gates.map { it.kind }.distinct().sortedBy { it.ordinal }.ifEmpty { Kind.entries.toList() }
+            LinkButton("알림 미리 보기 ${kinds[preview % kinds.size].emoji}") {
+                Reminder.test(ctx, kinds[preview % kinds.size])
+                preview++
+            }
         }
         VGap(4.dp)
         if (s.log.isEmpty()) Txt("아직 없어요.", Type.Meta)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +47,8 @@ import com.google.android.gms.location.Priority
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.Ap
 import com.personal.lenssticker.data.Gate
+import com.personal.lenssticker.data.Kind
+import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WifiPrint
@@ -102,7 +105,14 @@ private class Recorder(private val ctx: Context) {
 
 private enum class Step { IDLE, COLLECTING, REVIEW }
 
-private val NAMES = listOf("정문", "후문", "동문", "서문", "게이트")
+/** 종류마다 처음 이름 (회사 이름은 코드에 넣지 않는다) */
+private fun defaultName(k: Kind) = when (k) {
+    Kind.EARLY -> "공원"
+    Kind.ENTRY -> "입구"
+    Kind.FOOD -> "식당"
+    Kind.TOWER -> "타워"
+    Kind.GATE -> "게이트"
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,7 +129,9 @@ fun GateScreen(onBack: () -> Unit) {
     var elapsed by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Recorder.Fix?>(null) }
     var wifi by remember { mutableStateOf<List<Ap>>(emptyList()) }
-    var name by remember { mutableStateOf(NAMES[Store.snap(app).gates.size.coerceAtMost(NAMES.size - 1)]) }
+    val first = remember { if (Store.snap(app).gates.none { it.kind == Kind.GATE }) Kind.GATE else Kind.TOWER }
+    var kind by remember { mutableStateOf(first) }
+    var name by remember { mutableStateOf(Store.snap(app).gates.firstOrNull { it.kind == first }?.name ?: defaultName(first)) }
     var paste by remember { mutableStateOf("") }
     var pasteMsg by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
@@ -141,6 +153,8 @@ fun GateScreen(onBack: () -> Unit) {
             step = Step.REVIEW
         }
     }
+    val cleanName = name.trim().ifEmpty { defaultName(kind) }
+    val existing = Store.snap(app).gates.any { it.kind == kind && it.name == cleanName }
 
     Column(
         Modifier
@@ -150,13 +164,13 @@ fun GateScreen(onBack: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        TopBar("게이트 정하기", onBack)
+        TopBar("회사 가는 길 정하기", onBack)
         VGap(8.dp)
         if (!hasFine) {
             CardBox {
                 Txt("정확한 위치가 필요해요", Type.Title)
                 VGap(8.dp)
-                Txt("게이트 자리를 저장하고, 평일 아침에 가까이 왔는지 볼 때만 써요. 위치는 폰 밖으로 나가지 않아요.", Type.Soft)
+                Txt("지점을 저장하고, 평일 아침에 가까이 왔는지 볼 때만 써요. 위치는 폰 밖으로 나가지 않아요.", Type.Soft)
                 VGap(16.dp)
                 PillButton("허용", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
                     ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -165,14 +179,49 @@ fun GateScreen(onBack: () -> Unit) {
             return@Column
         }
 
+        // 어떤 지점인지
+        CardBox {
+            Txt("어떤 지점인가요", Type.Title)
+            VGap(12.dp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Kind.entries.forEach { k ->
+                    Chip("${k.emoji} ${k.label}", kind == k) {
+                        kind = k
+                        name = Store.snap(app).gates.firstOrNull { it.kind == k }?.name ?: defaultName(k)
+                    }
+                }
+            }
+            VGap(12.dp)
+            Txt("이름", Type.Label)
+            VGap(8.dp)
+            InputBox(name, { name = it }, "이름", singleLine = true)
+            val names = Store.snap(app).gates.filter { it.kind == kind }.map { it.name }.distinct()
+            if (names.size > 1) {
+                VGap(8.dp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    names.forEach { n -> Chip(n, name == n) { name = n } }
+                }
+            }
+            VGap(8.dp)
+            Txt(
+                when {
+                    existing -> "같은 이름이 있어요. 저장하면 그 자리를 새로 고쳐요."
+                    kind == Kind.GATE -> "새 지점으로 더해요. 알리는 반경은 홈의 '알릴 거리'를 따라요."
+                    else -> "새 지점으로 더해요. 알리는 반경은 ${kind.defaultR}m예요."
+                },
+                Type.Meta,
+            )
+        }
+
+        VGap(12.dp)
         CardBox {
             when (step) {
                 Step.IDLE -> {
-                    Txt("게이트 바로 앞에 서서 눌러 주세요", Type.Title)
+                    Txt("그 자리에 서서 눌러 주세요", Type.Title)
                     VGap(8.dp)
-                    Txt("스티커를 붙이는 자리에서 30초 동안 위치를 모아 정확한 것만 평균 내요. 그 자리의 와이파이 목록도 같이 저장해요 (접속은 안 해요).", Type.Soft)
+                    Txt("30초 동안 위치를 모아 정확한 것만 평균 내요. 그 자리의 와이파이 목록도 같이 저장해서 건물 안에서도 알아봐요 (접속은 안 해요).", Type.Soft)
                     VGap(16.dp)
-                    PillButton("여기가 게이트예요", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
+                    PillButton("여기가 $cleanName${Rules.iEyo(cleanName)}", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
                         elapsed = 0
                         step = Step.COLLECTING
                     }
@@ -186,7 +235,7 @@ fun GateScreen(onBack: () -> Unit) {
                     VGap(12.dp)
                     Bar(elapsed / 30f, Ink.Primary)
                     VGap(8.dp)
-                    Txt("하늘이 트인 쪽에서 가만히 들고 있어 주세요.", Type.Meta)
+                    Txt("가만히 들고 있어 주세요.", Type.Meta)
                 }
                 Step.REVIEW -> {
                     val r = result
@@ -195,20 +244,14 @@ fun GateScreen(onBack: () -> Unit) {
                         VGap(8.dp)
                         Txt("폰 위치가 켜져 있는지 보고 다시 해 주세요.", Type.Soft)
                     } else {
-                        Txt("정확도 약 ${r.acc.toInt()}m, 와이파이 ${wifi.size}개", Type.Title)
+                        Txt("${kind.emoji} $cleanName: 정확도 약 ${r.acc.toInt()}m, 와이파이 ${wifi.size}개", Type.Title)
                         if (r.acc > 25f) {
                             VGap(8.dp)
-                            Txt("정확도가 낮아요. 건물에서 조금 떨어져 하늘이 트인 곳에서 다시 모아 보세요.", Type.Soft, color = Ink.Warn)
+                            Txt("정확도가 낮아요. 건물 안이면 괜찮아요. 와이파이 목록으로 알아봐요.", Type.Soft, color = Ink.Warn)
                         }
                         VGap(16.dp)
-                        Txt("이름", Type.Label)
-                        VGap(8.dp)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NAMES.forEach { n -> Chip(n, name == n) { name = n } }
-                        }
-                        VGap(16.dp)
-                        PillButton("저장", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
-                            Store.addGate(app, Gate(name, r.lat, r.lng, r.acc, wifi, System.currentTimeMillis()))
+                        PillButton(if (existing) "이 자리로 고치기" else "저장", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
+                            Store.addGate(app, Gate(cleanName, r.lat, r.lng, r.acc, wifi, System.currentTimeMillis(), kind))
                             Sticker.rearm(app)
                             onBack()
                         }
@@ -224,43 +267,40 @@ fun GateScreen(onBack: () -> Unit) {
 
         VGap(12.dp)
         CardBox {
-            Txt("좌표 붙여넣기", Type.Title)
+            Txt("경로 한 번에 넣기", Type.Title)
             VGap(8.dp)
-            Txt("지도 앱에서 게이트를 길게 눌러 복사한 좌표를 넣어요. 예: 37.12345, 127.12345. 와이파이 확인은 빠져요.", Type.Soft)
+            Txt("한 줄에 한 곳씩: 종류 | 이름 | 위도, 경도 | 반경(m). 종류는 미리, 입구, 밥, 타워, 게이트. 넣으면 지금 경로를 통째로 바꿔요.", Type.Soft)
             VGap(12.dp)
-            val shape = remember { RoundedCornerShape(16.dp) }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Ink.Muted)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                if (paste.isEmpty()) Txt("위도, 경도", Type.Body, color = Ink.TextFaint)
-                BasicTextField(
-                    value = paste,
-                    onValueChange = { paste = it },
-                    textStyle = Type.Body,
-                    cursorBrush = SolidColor(Ink.Primary),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            InputBox(paste, { paste = it }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
             if (pasteMsg.isNotEmpty()) {
                 VGap(8.dp)
                 Txt(pasteMsg, Type.Meta, color = Ink.Warn)
             }
             VGap(12.dp)
-            PillButton("이 좌표로 저장", Modifier.fillMaxWidth()) {
-                val ll = parseLatLng(paste)
-                if (ll == null) {
-                    pasteMsg = "위도와 경도를 쉼표로 나눠 넣어 주세요."
-                } else {
-                    Store.addGate(app, Gate(name, ll.first, ll.second, 0f, emptyList(), System.currentTimeMillis()))
-                    Sticker.rearm(app)
-                    onBack()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("이 경로로 바꾸기", Modifier.weight(1f), tone = Tone.PRIMARY) {
+                    val (list, err) = parseRoute(paste)
+                    if (err != null) {
+                        pasteMsg = err
+                    } else {
+                        Store.replaceRoute(app, list)
+                        Sticker.rearm(app)
+                        onBack()
+                    }
+                }
+                PillButton("좌표 하나만", Modifier.weight(1f)) {
+                    val ll = parseLatLng(paste)
+                    if (ll == null) {
+                        pasteMsg = "위도와 경도를 쉼표로 나눠 넣어 주세요."
+                    } else {
+                        Store.addGate(app, Gate(cleanName, ll.first, ll.second, 0f, emptyList(), System.currentTimeMillis(), kind))
+                        Sticker.rearm(app)
+                        onBack()
+                    }
                 }
             }
+            VGap(8.dp)
+            Txt("'좌표 하나만'은 위에서 고른 종류와 이름으로 한 곳만 넣어요. 지도 앱에서 길게 눌러 복사한 좌표를 쓰면 돼요.", Type.Meta)
         }
 
         if (Store.snap(app).gates.isNotEmpty()) {
@@ -271,7 +311,30 @@ fun GateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 지금 자리에서 가장 가까운 게이트까지 거리 재기 (알릴 거리를 고를 때) */
+/** 둥근 입력 칸 */
+@Composable
+private fun InputBox(value: String, onChange: (String) -> Unit, hint: String, singleLine: Boolean) {
+    val shape = remember { RoundedCornerShape(16.dp) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Ink.Muted)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        if (value.isEmpty()) Txt(hint, Type.Body, color = Ink.TextFaint)
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            textStyle = if (singleLine) Type.Body else Type.Meta.copy(color = Ink.Text),
+            cursorBrush = SolidColor(Ink.Primary),
+            singleLine = singleLine,
+            modifier = Modifier.fillMaxWidth().then(if (singleLine) Modifier else Modifier.heightIn(min = 120.dp)),
+        )
+    }
+}
+
+/** 지금 자리에서 가장 가까운 지점까지 거리 재기 (알릴 거리를 고를 때) */
 @Composable
 private fun MeasureCard(app: Context) {
     val rec = remember { Recorder(app) }
@@ -286,7 +349,7 @@ private fun MeasureCard(app: Context) {
             rec.stop()
             val r = rec.average()
             val g = r?.let { GatePlace.nearest(Store.snap(app).gates, it.lat, it.lng) }
-            text = if (r == null || g == null) "위치를 못 잡았어요" else "'${g.first.name}'까지 약 ${g.second.toInt()}m"
+            text = if (r == null || g == null) "위치를 못 잡았어요" else "${g.first.kind.emoji} '${g.first.name}'까지 약 ${g.second.toInt()}m"
             acc = r?.acc ?: 0f
             running = false
         }
@@ -294,7 +357,7 @@ private fun MeasureCard(app: Context) {
     CardBox {
         Txt("지금 거리 재기", Type.Title)
         VGap(8.dp)
-        Txt("평소 스티커를 붙이고 싶은 자리에 서서 재 보면, 알릴 거리를 고르기 쉬워요.", Type.Soft)
+        Txt("알림을 받고 싶은 자리에 서서 재 보면, 알릴 거리를 고르기 쉬워요.", Type.Soft)
         if (text.isNotEmpty()) {
             VGap(12.dp)
             Row {
@@ -313,10 +376,31 @@ private fun MeasureCard(app: Context) {
     }
 }
 
+private val LATLNG = Regex("""(-?\d{1,3}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)""")
+
 private fun parseLatLng(s: String): Pair<Double, Double>? {
-    val m = Regex("""(-?\d{1,3}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)""").find(s.trim()) ?: return null
+    val m = LATLNG.find(s.trim()) ?: return null
     val la = m.groupValues[1].toDoubleOrNull() ?: return null
     val ln = m.groupValues[2].toDoubleOrNull() ?: return null
     if (la !in -90.0..90.0 || ln !in -180.0..180.0) return null
     return la to ln
+}
+
+/** '종류 | 이름 | 위도, 경도 | 반경' 줄들을 지점 목록으로. 틀리면 (빈 목록, 까닭) */
+private fun parseRoute(text: String): Pair<List<Gate>, String?> {
+    val now = System.currentTimeMillis()
+    val out = mutableListOf<Gate>()
+    text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEachIndexed { i, line ->
+        val parts = line.split('|').map { it.trim() }
+        val n = i + 1
+        if (parts.size < 3) return emptyList<Gate>() to "${n}번째 줄: '|'로 종류, 이름, 좌표를 나눠 주세요."
+        val kind = Kind.find(parts[0]) ?: return emptyList<Gate>() to "${n}번째 줄: 종류를 모르겠어요 (미리, 입구, 밥, 타워, 게이트)."
+        val name = parts[1].ifEmpty { defaultName(kind) }
+        val ll = parseLatLng(parts[2]) ?: return emptyList<Gate>() to "${n}번째 줄: 좌표를 모르겠어요."
+        val r = parts.getOrNull(3)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        out += Gate(name, ll.first, ll.second, 0f, emptyList(), now, kind, r.coerceIn(0, 3000))
+    }
+    if (out.isEmpty()) return emptyList<Gate>() to "넣을 줄이 없어요."
+    if (out.size > Store.GATE_MAX) return emptyList<Gate>() to "${Store.GATE_MAX}곳까지 넣을 수 있어요."
+    return out to null
 }

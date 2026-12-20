@@ -10,7 +10,28 @@ import org.json.JSONObject
 /** 와이파이 하나 (접속하지 않고 보이는 것만 적는다) */
 data class Ap(val bssid: String, val rssi: Int)
 
-/** 게이트 한 곳. 좌표와 와이파이 목록은 폰 안에만 둔다 */
+/**
+ * 회사 가는 길의 지점 종류. 이 순서대로 한 번씩 알린다.
+ * [defaultR] 은 이만큼 안에 들어오면 알리는 반경(m). 게이트는 0 이고 '알릴 거리' 설정을 쓴다.
+ */
+enum class Kind(val emoji: String, val label: String, val defaultR: Int, val indoor: Boolean) {
+    EARLY("🚌", "미리", 500, false),
+    ENTRY("🏁", "입구", 200, false),
+    FOOD("🍱", "밥", 150, true),
+    TOWER("🏢", "타워", 80, true),
+    GATE("🚪", "게이트", 0, true),
+    ;
+
+    companion object {
+        /** '미리', '🚌' 같은 글에서 종류를 찾는다 */
+        fun find(text: String): Kind? {
+            val t = text.trim()
+            return entries.firstOrNull { t.contains(it.emoji) || t.contains(it.label) }
+        }
+    }
+}
+
+/** 경로 지점 한 곳 (이름은 옛 이름 Gate 그대로). 좌표와 와이파이 목록은 폰 안에만 둔다 */
 data class Gate(
     val name: String,
     val lat: Double,
@@ -19,7 +40,16 @@ data class Gate(
     val accM: Float,
     val wifi: List<Ap>,
     val savedAt: Long,
-)
+    val kind: Kind = Kind.GATE,
+    /** 알리는 반경(m). 0 이면 종류의 기본값 (게이트는 알릴 거리) */
+    val radiusM: Int = 0,
+) {
+    fun radius(alertM: Int): Int = when {
+        radiusM > 0 -> radiusM
+        kind == Kind.GATE -> alertM
+        else -> kind.defaultR
+    }
+}
 
 data class LogLine(val at: Long, val text: String)
 
@@ -44,6 +74,13 @@ data class Snap(
     val window: Window = Window.MORNING,
     val remindedDay: String = "",
     val log: List<LogLine> = emptyList(),
+    /** 오늘 알린(또는 지나친) 단계. [stageDay] 가 오늘일 때만 뜻이 있다 */
+    val stageDay: String = "",
+    val stages: Set<Kind> = emptySet(),
+    /** 마지막 단계를 알린 때 (벽시계 ms) */
+    val stageAt: Long = 0L,
+    /** 이 날은 타워 전까지 조용히 ('타워에서 붙일게요') */
+    val holdDay: String = "",
 )
 
 /**
@@ -66,8 +103,12 @@ object Store {
     private const val K_LOG = "log"
     private const val K_MEDIA = "media_cursor"
     private const val K_FENCE = "fence_on"
+    private const val K_STAGE_DAY = "stage_day"
+    private const val K_STAGES = "stages"
+    private const val K_STAGE_AT = "stage_at"
+    private const val K_HOLD = "hold_day"
     private const val LOG_MAX = 80
-    const val GATE_MAX = 4
+    const val GATE_MAX = 10
 
     private var cached: MutableStateFlow<Snap>? = null
 
@@ -104,6 +145,10 @@ object Store {
         window = Window.entries.firstOrNull { it.name == p.getString(K_WINDOW, null) } ?: Window.MORNING,
         remindedDay = p.getString(K_REMINDED, "") ?: "",
         log = decodeLog(p.getString(K_LOG, null)),
+        stageDay = p.getString(K_STAGE_DAY, "") ?: "",
+        stages = (p.getString(K_STAGES, "") ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet(),
+        stageAt = p.getLong(K_STAGE_AT, 0L),
+        holdDay = p.getString(K_HOLD, "") ?: "",
     )
 
     // ---- 붙음, 뗌 ----
@@ -122,8 +167,10 @@ object Store {
             if (!was) {
                 putLong(K_ARMED_AT, at)
                 putString(K_ARMED_WHY, why)
-                // 붙였다가 같은 날 다시 떼면 그날 한 번 더 알려야 한다
+                // 붙였다가 같은 날 다시 떼면 그날 처음부터 다시 알려야 한다
                 putString(K_REMINDED, "")
+                putString(K_STAGE_DAY, "")
+                putString(K_HOLD, "")
             }
         }.apply()
         return !was
@@ -146,14 +193,40 @@ object Store {
 
     fun setReminded(ctx: Context, day: String) = prefs(ctx).edit().putString(K_REMINDED, day).apply()
 
-    // ---- 게이트 ----
+    /** 오늘 알린 단계를 적는다 (지나친 앞 단계도 같이) */
+    fun markStages(ctx: Context, kinds: Set<Kind>, at: Long) {
+        prefs(ctx).edit()
+            .putString(K_STAGE_DAY, Rules.today())
+            .putString(K_STAGES, kinds.joinToString(",") { it.name })
+            .putLong(K_STAGE_AT, at)
+            .apply()
+    }
 
+    fun setHold(ctx: Context, day: String) = prefs(ctx).edit().putString(K_HOLD, day).apply()
+
+    // ---- 경로 지점 ----
+
+    /** 지점을 저장한다. 같은 종류에 같은 이름이 있으면 그 자리를 새것으로 바꾼다 (반경은 그대로) */
     @Synchronized
     fun addGate(ctx: Context, g: Gate) {
-        val list = (snap(ctx).gates + g).takeLast(GATE_MAX)
+        val old = snap(ctx).gates
+        val i = old.indexOfFirst { it.kind == g.kind && it.name == g.name }
+        val list = if (i >= 0) {
+            old.toMutableList().also { it[i] = g.copy(radiusM = if (g.radiusM > 0) g.radiusM else old[i].radiusM) }
+        } else {
+            (old + g).takeLast(GATE_MAX)
+        }
         prefs(ctx).edit().putString(K_GATES, encodeGates(list)).apply()
         val acc = if (g.accM > 0f) "정확도 약 ${g.accM.toInt()}m" else "좌표 붙여넣기"
-        log(ctx, "게이트 '${g.name}'${Rules.eulReul(g.name)} 저장했어요 ($acc, 와이파이 ${g.wifi.size}개)")
+        val how = if (i >= 0) "새로 고쳤어요" else "저장했어요"
+        log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} $how ($acc, 와이파이 ${g.wifi.size}개)")
+    }
+
+    /** 경로를 통째로 바꾼다 (한 번에 붙여넣기) */
+    @Synchronized
+    fun replaceRoute(ctx: Context, list: List<Gate>) {
+        prefs(ctx).edit().putString(K_GATES, encodeGates(list.take(GATE_MAX))).apply()
+        log(ctx, "경로를 한 번에 넣었어요 (${list.size}곳)")
     }
 
     @Synchronized
@@ -162,7 +235,7 @@ object Store {
         if (index !in list.indices) return
         val g = list.removeAt(index)
         prefs(ctx).edit().putString(K_GATES, encodeGates(list)).apply()
-        log(ctx, "게이트 '${g.name}'${Rules.eulReul(g.name)} 지웠어요")
+        log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} 지웠어요")
     }
 
     fun setAlert(ctx: Context, m: Int) = prefs(ctx).edit().putInt(K_ALERT, m).apply()
@@ -215,6 +288,8 @@ object Store {
                     .put("ln", g.lng)
                     .put("a", g.accM.toDouble())
                     .put("t", g.savedAt)
+                    .put("k", g.kind.name)
+                    .put("r", g.radiusM)
                     .put("w", g.wifi.joinToString(";") { "${it.bssid}|${it.rssi}" }),
             )
         }
@@ -232,6 +307,8 @@ object Store {
                 accM = o.optDouble("a", 0.0).toFloat(),
                 wifi = decodeAps(o.optString("w", "")),
                 savedAt = o.optLong("t", 0L),
+                kind = Kind.entries.firstOrNull { it.name == o.optString("k", "") } ?: Kind.GATE,
+                radiusM = o.optInt("r", 0),
             )
         }
     }.getOrDefault(emptyList())

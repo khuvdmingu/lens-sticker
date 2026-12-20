@@ -19,12 +19,13 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.personal.lenssticker.MainActivity
 import com.personal.lenssticker.R
+import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
 
 /**
- * 알림과 진동. 진동은 알림 채널이 아니라 직접 알람 용도로 울린다 (무음 모드에서도 느껴지게, 두 번 울리지 않게).
- * 알림은 갤럭시 워치로도 간다.
+ * 알림과 진동. 소리는 늘 없다. 진동은 알림 채널이 아니라 직접 알람 용도로 울린다
+ * (무음 모드에서도 느껴지게, 두 번 울리지 않게). 알림은 갤럭시 워치로도 간다.
  */
 object Reminder {
     const val CH_REMIND = "remind"
@@ -41,13 +42,13 @@ object Reminder {
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        val remind = NotificationChannel(CH_REMIND, "게이트 앞 스티커 알림", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "평일 아침 게이트 앞에서 스티커를 붙이라고 알려요"
+        val remind = NotificationChannel(CH_REMIND, "회사 가는 길 스티커 알림", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "평일 아침 회사 가는 길 지점마다 진동으로 알려요 (소리 없음)"
             enableVibration(false)
             setSound(null, null)
         }
-        val watch = NotificationChannel(CH_WATCH, "게이트 가까이 살피는 중", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "게이트로 다가오는 몇 분 동안만 떠 있어요"
+        val watch = NotificationChannel(CH_WATCH, "회사 가는 길 보는 중", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "회사 가는 동안만 떠 있어요"
             setShowBadge(false)
         }
         val state = NotificationChannel(CH_STATE, "스티커 상태", NotificationManager.IMPORTANCE_LOW).apply {
@@ -84,35 +85,86 @@ object Reminder {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** 게이트 앞 알림. [reason] 은 기록에만 남는다 (몇 m 앞에서 울렸나) */
+    /** 단계마다 진동 모양 (소리는 늘 없음). 안쪽으로 갈수록 세게 */
+    fun pattern(kind: Kind): LongArray = when (kind) {
+        // 톡 톡
+        Kind.EARLY -> longArrayOf(0, 120, 140, 120)
+        // 톡톡 톡톡
+        Kind.ENTRY, Kind.FOOD -> longArrayOf(0, 140, 100, 140, 360, 140, 100, 140)
+        // 뚜우 뚜우
+        Kind.TOWER -> longArrayOf(0, 420, 220, 420)
+        // 똑똑 뚜우, 두 번
+        Kind.GATE -> PATTERN
+    }
+
+    /** 알림 글 (제목, 본문). 눈에 띄게 이모지를 넣는다 */
+    private fun words(kind: Kind, place: String, sides: String, repeat: Boolean): Pair<String, String> = when {
+        repeat -> "🚨📸 아직 안 붙였어요! 🚨" to "🚪 $place 앞이에요. ${sides}에 스티커 붙여 주세요 🔒"
+        kind == Kind.EARLY -> "🚌 $place 지나는 중 👀" to "📸 ${sides} 스티커 챙길 시간이에요. 곧 회사예요!"
+        kind == Kind.ENTRY -> "🏁 $place, 거의 다 왔어요 ✋" to "📸 ${sides} 스티커를 미리 꺼내 두세요"
+        kind == Kind.FOOD -> "🍱 밥 받고 나오면서 붙여요 🙌" to "📸 ${sides}에 스티커 붙이고 올라가요"
+        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요!"
+        else -> "🚨🚪 $place 앞이에요! 🚪🚨" to "🔒📸 ${sides} 스티커 붙였는지 꼭 봐요"
+    }
+
+    private fun repeatIntent(ctx: Context, kind: Kind, place: String): PendingIntent = PendingIntent.getBroadcast(
+        ctx,
+        3,
+        Intent(ctx, ActionReceiver::class.java)
+            .setAction(ActionReceiver.REPEAT)
+            .putExtra(ActionReceiver.EXTRA_KIND, kind.name)
+            .putExtra(ActionReceiver.EXTRA_PLACE, place),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /**
+     * 경로 단계 알림. 진동(알람 용도, 소리 없음) + 눈에 띄는 알림 (워치로도 감).
+     * [quiet] 면 '타워에서 붙일게요'로 미룬 단계라 기록만 남긴다. [final] 이면 3분 뒤 한 번 더 울린다.
+     * [reason] 은 기록에만 남는다 (몇 m 앞에서 울렸나).
+     */
     @SuppressLint("MissingPermission")
-    fun fire(ctx: Context, reason: String, repeat: Boolean = false) {
+    fun stage(ctx: Context, kind: Kind, place: String, reason: String, quiet: Boolean = false, final: Boolean = false, repeat: Boolean = false) {
         val s = Store.snap(ctx)
         val sides = Rules.sidesText(s.front, s.back)
-        Store.log(ctx, if (repeat) "한 번 더 울렸어요" else "게이트 앞이라 울렸어요: $reason")
-        vibrate(ctx)
+        Store.log(
+            ctx,
+            when {
+                repeat -> "${kind.emoji} 한 번 더 울렸어요"
+                quiet -> "${kind.emoji} $place: 타워에서 붙이기로 해서 조용히 넘겼어요 ($reason)"
+                else -> "${kind.emoji} $place 알림 ($reason)"
+            },
+        )
+        if (quiet) return
+        vibrate(ctx, pattern(kind))
         if (canPost(ctx)) {
+            val (title, text) = words(kind, place, sides, repeat)
             val check = openCheck(ctx)
-            val n = NotificationCompat.Builder(ctx, CH_REMIND)
+            val b = NotificationCompat.Builder(ctx, CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("스티커 붙일 시간이에요")
-                .setContentText("게이트 앞이에요. ${sides}에 스티커를 붙여 주세요")
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setColor(if (kind.ordinal >= Kind.TOWER.ordinal) 0xFFFF7B72.toInt() else 0xFFF0B25A.toInt())
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentIntent(check)
-                .addAction(0, "붙였는지 확인", check)
-                .addAction(0, "붙였어요", action(ctx, ActionReceiver.DONE, 2))
                 .setAutoCancel(true)
+                .setSilent(false)
                 .setOnlyAlertOnce(false)
-                .build()
-            NotificationManagerCompat.from(ctx).notify(ID_REMIND, n)
+                .setTimeoutAfter(if (final) 30 * 60_000L else 20 * 60_000L)
+                .addAction(0, "✅ 붙였어요", action(ctx, ActionReceiver.DONE, 2))
+            val tower = Rules.towerName(s)
+            if (tower != null && kind.ordinal < Kind.TOWER.ordinal) {
+                b.addAction(0, "⏭ ${tower.take(8)}에서 붙일게요", action(ctx, ActionReceiver.HOLD, 6))
+            }
+            b.addAction(0, "🔍 확인", check)
+            NotificationManagerCompat.from(ctx).notify(ID_REMIND, b.build())
         }
-        if (!repeat) {
-            val am = ctx.getSystemService(AlarmManager::class.java)
-            am?.setAndAllowWhileIdle(
+        if (final && !repeat) {
+            ctx.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
                 SystemClock.elapsedRealtime() + REPEAT_MS,
-                action(ctx, ActionReceiver.REPEAT, 3),
+                repeatIntent(ctx, kind, place),
             )
         }
     }
@@ -123,11 +175,11 @@ object Reminder {
         if (!canPost(ctx)) return
         val n = NotificationCompat.Builder(ctx, CH_STATE)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("스티커를 뗀 걸로 알았어요")
+            .setContentTitle("📸 스티커를 뗀 걸로 알았어요")
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n평일 아침 게이트 앞에서 진동으로 알려 드릴게요."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n평일 아침 회사 가는 길에 진동으로 알려 드릴게요."))
             .setContentIntent(openHome(ctx))
-            .addAction(0, "아직 붙어 있어요", action(ctx, ActionReceiver.STILL_ON, 5))
+            .addAction(0, "✅ 아직 붙어 있어요", action(ctx, ActionReceiver.STILL_ON, 5))
             .setAutoCancel(true)
             .setSilent(true)
             .setTimeoutAfter(6 * 60 * 60_000L)
@@ -139,22 +191,28 @@ object Reminder {
     fun watching(ctx: Context): Notification =
         NotificationCompat.Builder(ctx, CH_WATCH)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("게이트 가까이 왔는지 보는 중이에요")
-            .setContentText("몇 분 안에 꺼져요")
+            .setContentTitle("🚌 회사 가는 길을 보는 중이에요")
+            .setContentText("지점에 오면 진동으로 알려요. 길어도 50분이면 꺼져요")
             .setContentIntent(openHome(ctx))
             .setOngoing(true)
             .setSilent(true)
             .build()
 
-    /** 시험 진동 */
+    /** 알림 미리 보기: 단계 하나를 그대로 보여 준다 (상태는 바꾸지 않는다) */
     @SuppressLint("MissingPermission")
-    fun test(ctx: Context) {
-        vibrate(ctx)
+    fun test(ctx: Context, kind: Kind) {
+        val s = Store.snap(ctx)
+        val place = s.gates.firstOrNull { it.kind == kind }?.name ?: kind.label
+        vibrate(ctx, pattern(kind))
         if (!canPost(ctx)) return
+        val (title, text) = words(kind, place, Rules.sidesText(s.front || !s.armed, s.back), false)
         val n = NotificationCompat.Builder(ctx, CH_REMIND)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("시험 진동이에요")
-            .setContentText("게이트 앞에서는 이렇게 울려요")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n(미리 보기예요)"))
+            .setColor(if (kind.ordinal >= Kind.TOWER.ordinal) 0xFFFF7B72.toInt() else 0xFFF0B25A.toInt())
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setTimeoutAfter(60_000L)
             .build()
@@ -165,14 +223,17 @@ object Reminder {
     fun cancel(ctx: Context) {
         NotificationManagerCompat.from(ctx).cancel(ID_REMIND)
         NotificationManagerCompat.from(ctx).cancel(ID_STATE)
-        ctx.getSystemService(AlarmManager::class.java)?.cancel(action(ctx, ActionReceiver.REPEAT, 3))
+        ctx.getSystemService(AlarmManager::class.java)?.cancel(repeatIntent(ctx, Kind.GATE, ""))
     }
 
-    fun vibrate(ctx: Context) {
+    /** 확인 단추를 눌렀을 때 짧게 한 번 */
+    fun tick(ctx: Context) = vibrate(ctx, longArrayOf(0, 40))
+
+    fun vibrate(ctx: Context, pattern: LongArray = PATTERN) {
         val v = ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
         if (!v.hasVibrator()) return
         v.vibrate(
-            VibrationEffect.createWaveform(PATTERN, -1),
+            VibrationEffect.createWaveform(pattern, -1),
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
         )
     }
