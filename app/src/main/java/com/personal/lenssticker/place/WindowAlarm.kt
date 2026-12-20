@@ -8,6 +8,7 @@ import android.content.Intent
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.detect.PhotoScanner
+import com.personal.lenssticker.ui.StateWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ class WindowAlarm : BroadcastReceiver() {
                 if (Rules.inWindow(Store.snap(app))) PhotoScanner.scan(app)
                 GatePlace.sync(app)
                 schedule(app)
+                StateWidget.refresh(app)
             } finally {
                 done.finish()
             }

@@ -24,6 +24,9 @@ import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.remind.Reminder
+import com.personal.lenssticker.ui.StateWidget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.max
 import kotlin.math.min
 
@@ -52,9 +55,17 @@ class ApproachService : Service() {
         private const val WIFI_EVERY_MS = 30_000L
         private const val TICK_MS = 10_000L
 
+        private val watchingFlow = MutableStateFlow(false)
+
+        /** 앱 배너가 지켜보는 '지금 길을 보는 중' */
+        val watching: StateFlow<Boolean> = watchingFlow
+
         @Volatile
         var running = false
-            private set
+            private set(value) {
+                field = value
+                watchingFlow.value = value
+            }
 
         /** 돌고 있으면 멈춘다 (포그라운드 알림도 같이 사라진다). 멈췄으면 true */
         fun stop(ctx: Context): Boolean {
@@ -104,6 +115,7 @@ class ApproachService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        StateWidget.refresh(this)
         finished = false
         val now = SystemClock.elapsedRealtime()
         startedAt = now
@@ -305,6 +317,7 @@ class ApproachService : Service() {
         callback = null
         main.removeCallbacksAndMessages(null)
         running = false
+        StateWidget.refresh(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -314,6 +327,7 @@ class ApproachService : Service() {
         callback = null
         main.removeCallbacksAndMessages(null)
         running = false
+        StateWidget.refresh(this)
         super.onDestroy()
     }
 }

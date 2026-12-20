@@ -10,7 +10,7 @@ import android.content.Context
  */
 object DefaultRoute {
     /** 기본값을 바꾸면 올린다. 현장에서 기록한 지점(와이파이 있음)이 없을 때만 새 기본값으로 바꾼다 */
-    const val VER = 1
+    const val VER = 2
 
     /** 회사 와이파이 이름에 들어가는 말 */
     const val WIFI_KEY = "S wave"
@@ -21,7 +21,7 @@ object DefaultRoute {
     fun gates(now: Long): List<Gate> = listOf(
         Gate("양재 시민의 숲", 37.470277, 127.035879, 0f, emptyList(), now, Kind.EARLY, 600),
         Gate("미래기술육성센터 입구", 37.465100, 127.025200, 0f, emptyList(), now, Kind.ENTRY, 200),
-        Gate("연구동 식당", 37.465089, 127.024450, 0f, emptyList(), now, Kind.FOOD, 60),
+        Gate("D,E동 식당", 37.466527, 127.023101, 0f, emptyList(), now, Kind.FOOD, 70),
         Gate("A,B타워 지하 식당", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.FOOD, 90),
         Gate("B타워", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.TOWER, 90),
         Gate("게이트", TOWER_LAT, TOWER_LNG, 0f, emptyList(), now, Kind.GATE, 30),

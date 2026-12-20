@@ -5,6 +5,7 @@ import com.personal.lenssticker.data.DefaultRoute
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WindowAlarm
 import com.personal.lenssticker.remind.Reminder
+import com.personal.lenssticker.ui.StateWidget
 
 class App : Application() {
     override fun onCreate() {
@@ -15,5 +16,6 @@ class App : Application() {
             GatePlace.sync(this)
             WindowAlarm.schedule(this)
         }
+        StateWidget.refresh(this)
     }
 }

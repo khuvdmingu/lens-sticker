@@ -22,6 +22,7 @@ import com.personal.lenssticker.R
 import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.ui.StateWidget
 
 /**
  * 알림과 진동. 소리는 늘 없다. 진동은 알림 채널이 아니라 직접 알람 용도로 울린다
@@ -160,6 +161,7 @@ object Reminder {
             b.addAction(0, "🔍 확인", check)
             NotificationManagerCompat.from(ctx).notify(ID_REMIND, b.build())
         }
+        StateWidget.refresh(ctx)
         if (final && !repeat) {
             ctx.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,

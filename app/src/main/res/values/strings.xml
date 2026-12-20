@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">렌즈 스티커</string>
+    <string name="widget_label">렌즈 스티커 상태</string>
+    <string name="widget_desc">켜짐, 꺼짐을 색과 이모지로 보여 주고 붙였어요 단추를 달아요</string>
+    <string name="widget_off_word">꺼짐</string>
+    <string name="widget_off_sub">카메라로 찍으면 저절로 켜져요</string>
+    <string name="widget_done">✅ 붙였어요</string>
 </resources>

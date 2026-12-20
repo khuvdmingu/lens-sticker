@@ -17,6 +17,7 @@ import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WindowAlarm
 import com.personal.lenssticker.remind.Reminder
+import com.personal.lenssticker.ui.StateWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,6 +94,7 @@ object PhotoScanner {
         }
         GatePlace.sync(ctx)
         WindowAlarm.schedule(ctx)
+        StateWidget.refresh(ctx)
     }
 
     /** DATE_ADDED 가 커서보다 큰 줄을 차례로 넘기고, 본 것 중 가장 큰 DATE_ADDED 를 돌려준다 */
