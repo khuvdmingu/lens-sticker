@@ -5,7 +5,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.util.Size
@@ -28,9 +27,9 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * 마지막으로 본 뒤 새로 들어온 사진과 영상을 훑어, 이 폰 카메라로 방금 찍은 것이 있으면 뗌으로 바꾼다.
- * 카메라 앱이 찍어 저장한 것만 센다. 다운로드, 스크린샷과 화면 녹화, 메신저로 받은 사진, 갤러리에서 고친 사본,
- * 다른 기기 사진, 30분보다 오래된 사진, 까만 사진은 거른다.
+ * 마지막으로 본 뒤 새로 들어온 사진과 영상을 훑어, 카메라로 방금 찍은 것이 있으면 뗌으로 바꾼다.
+ * 카메라 앱이 저장했거나 카메라 폴더(DCIM/Camera)에 있는 것만 센다. 기종은 가리지 않는다 (12-20 결정).
+ * 거르는 것: 다운로드, 스크린샷과 화면 녹화, 메신저나 갤러리가 저장한 것, 30분보다 오래된 사진, 까만 사진.
  */
 object PhotoScanner {
     private val mutex = Mutex()
@@ -43,9 +42,25 @@ object PhotoScanner {
 
     private data class Found(val at: Long, val side: Side, val what: String)
 
+    /** 판정 하나. [found] 가 있으면 뗌, 없으면 [why] 가 넘긴 까닭. [log] 는 기록에 남길 문장 */
+    private class Verdict(val found: Found?, val why: String, val log: String? = null)
+
+    /** 사진, 동영상 접근: 모두 허용, 선택한 것만, 없음 */
+    enum class Access(val text: String) {
+        FULL("모두 허용"),
+        PARTIAL("선택한 사진만 허용 (새 사진을 못 봐요)"),
+        NONE("허용 안 됨"),
+    }
+
     fun canReadImages(ctx: Context) = granted(ctx, Manifest.permission.READ_MEDIA_IMAGES)
 
     fun canReadVideos(ctx: Context) = granted(ctx, Manifest.permission.READ_MEDIA_VIDEO)
+
+    fun access(ctx: Context): Access = when {
+        canReadImages(ctx) -> Access.FULL
+        granted(ctx, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> Access.PARTIAL
+        else -> Access.NONE
+    }
 
     private fun granted(ctx: Context, p: String) =
         ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
@@ -70,12 +85,20 @@ object PhotoScanner {
 
         if (canReadImages(ctx)) {
             maxAdded = max(maxAdded, query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
-                if (needLook && nowSec - added < 2 * 3600) judgeImage(ctx, id, added, taken, path, owner)?.let(found::add)
+                if (needLook && nowSec - added < 2 * 3600) {
+                    val v = judgeImage(ctx, id, added, taken, path, owner)
+                    v.log?.let { Store.log(ctx, it) }
+                    v.found?.let(found::add)
+                }
             })
         }
         if (canReadVideos(ctx)) {
             maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
-                if (needLook) judgeVideo(ctx, id, added, taken, path, owner)?.let(found::add)
+                if (needLook) {
+                    val v = judgeVideo(ctx, id, added, taken, path, owner)
+                    v.log?.let { Store.log(ctx, it) }
+                    v.found?.let(found::add)
+                }
             })
         }
         if (maxAdded != cursor0) Store.setMediaCursor(ctx, maxAdded)
@@ -87,15 +110,48 @@ object PhotoScanner {
         val sideText = Rules.sidesText(front, back)
         val newly = Store.arm(ctx, front, back, first.what, first.at)
         if (newly) {
-            Store.log(ctx, "${first.what}을 보고 뗀 걸로 알았어요 ($sideText)")
+            Store.log(ctx, "📸 ${first.what}을 보고 뗀 걸로 알았어요 ($sideText)")
             Reminder.armedNote(ctx, "${Rules.whenText(first.at)} ${first.what}을 보고 알았어요 ($sideText)")
         } else if ((front && !s.front) || (back && !s.back)) {
-            Store.log(ctx, "${first.what}을 보고 뗀 쪽을 더했어요 ($sideText)")
+            Store.log(ctx, "📸 ${first.what}을 보고 뗀 쪽을 더했어요 ($sideText)")
         }
         GatePlace.sync(ctx)
         WindowAlarm.schedule(ctx)
         StateWidget.refresh(ctx)
     }
+
+    /**
+     * 사진 감지 점검: 최근 사진과 영상 [n] 개를 어떻게 판정하는지 보여 준다 (상태는 바꾸지 않는다).
+     * 설정 화면에서 '왜 안 켜지나'를 볼 때 쓴다.
+     */
+    suspend fun diagnose(ctx: Context, n: Int = 6): List<String> = withContext(Dispatchers.IO) {
+        val app = ctx.applicationContext
+        val out = mutableListOf<String>()
+        out += "사진, 동영상 접근: ${access(app).text}"
+        if (!canReadImages(app) && !canReadVideos(app)) return@withContext out
+        val rows = mutableListOf<Pair<Long, String>>()
+        fun collect(uri: Uri, video: Boolean) {
+            latest(app, uri, n) { id, added, taken, path, owner ->
+                val v = if (video) judgeVideo(app, id, added, taken, path, owner) else judgeImage(app, id, added, taken, path, owner)
+                val mark = if (v.found != null) "✅" else "⏭"
+                val kind = if (video) "영상" else "사진"
+                rows += added to "$mark ${Rules.shortText(added * 1000)} $kind, ${path.ifBlank { "폴더 모름" }}: ${v.why}"
+            }
+        }
+        if (canReadImages(app)) collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false)
+        if (canReadVideos(app)) collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+        if (rows.isEmpty()) out += "최근 사진이 없어요"
+        out += rows.sortedByDescending { it.first }.take(n).map { it.second }
+        out
+    }
+
+    private val COLS = arrayOf(
+        BaseColumns._ID,
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.MediaColumns.DATE_TAKEN,
+        MediaStore.MediaColumns.RELATIVE_PATH,
+        MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+    )
 
     /** DATE_ADDED 가 커서보다 큰 줄을 차례로 넘기고, 본 것 중 가장 큰 DATE_ADDED 를 돌려준다 */
     private fun query(
@@ -105,37 +161,56 @@ object PhotoScanner {
         each: (id: Long, added: Long, taken: Long, path: String, owner: String?) -> Unit,
     ): Long {
         var maxAdded = after
-        val cols = arrayOf(
-            BaseColumns._ID,
-            MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.MediaColumns.DATE_TAKEN,
-            MediaStore.MediaColumns.RELATIVE_PATH,
-            MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
-        )
         runCatching {
             ctx.contentResolver.query(
                 uri,
-                cols,
+                COLS,
                 "${MediaStore.MediaColumns.DATE_ADDED} > ?",
                 arrayOf(after.toString()),
                 "${MediaStore.MediaColumns.DATE_ADDED} ASC",
             )?.use { c ->
-                val iId = c.getColumnIndexOrThrow(BaseColumns._ID)
-                val iAdded = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-                val iTaken = c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
-                val iPath = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
-                val iOwner = c.getColumnIndex(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
-                while (c.moveToNext()) {
-                    val added = c.getLong(iAdded)
+                read(c, Int.MAX_VALUE) { id, added, taken, path, owner ->
                     maxAdded = max(maxAdded, added)
-                    val taken = if (iTaken >= 0 && !c.isNull(iTaken)) c.getLong(iTaken) else 0L
-                    val path = if (iPath >= 0) c.getString(iPath) ?: "" else ""
-                    val owner = if (iOwner >= 0) c.getString(iOwner) else null
-                    runCatching { each(c.getLong(iId), added, taken, path, owner) }
+                    each(id, added, taken, path, owner)
                 }
             }
         }
         return maxAdded
+    }
+
+    /** 가장 최근 [n] 개 */
+    private fun latest(
+        ctx: Context,
+        uri: Uri,
+        n: Int,
+        each: (id: Long, added: Long, taken: Long, path: String, owner: String?) -> Unit,
+    ) {
+        runCatching {
+            ctx.contentResolver.query(uri, COLS, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
+                read(c, n, each)
+            }
+        }
+    }
+
+    private fun read(
+        c: android.database.Cursor,
+        limit: Int,
+        each: (id: Long, added: Long, taken: Long, path: String, owner: String?) -> Unit,
+    ) {
+        val iId = c.getColumnIndexOrThrow(BaseColumns._ID)
+        val iAdded = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+        val iTaken = c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
+        val iPath = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+        val iOwner = c.getColumnIndex(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+        var count = 0
+        while (count < limit && c.moveToNext()) {
+            count++
+            val added = c.getLong(iAdded)
+            val taken = if (iTaken >= 0 && !c.isNull(iTaken)) c.getLong(iTaken) else 0L
+            val path = if (iPath >= 0) c.getString(iPath) ?: "" else ""
+            val owner = if (iOwner >= 0) c.getString(iOwner) else null
+            runCatching { each(c.getLong(iId), added, taken, path, owner) }
+        }
     }
 
     private fun isScreenCapture(path: String): Boolean {
@@ -157,49 +232,36 @@ object PhotoScanner {
 
     private fun isDownload(path: String): Boolean = path.lowercase().let { it.startsWith("download") || "/download" in it }
 
-    /**
-     * 카메라로 찍은 것인가: 스크린샷과 다운로드가 아니고, 카메라 앱이 저장했거나
-     * (저장한 앱을 모르면) 카메라 폴더에 있는 것. 갤러리, 메신저, 브라우저가 저장한 것은 아니다.
-     */
-    private fun isCameraShot(path: String, owner: String?): Boolean {
-        if (isScreenCapture(path) || isDownload(path)) return false
-        if (owner != null) return isCameraApp(owner)
-        return isCameraFolder(path)
+    /** 카메라로 찍은 게 아니면 그 까닭 (null 이면 카메라로 찍은 것) */
+    private fun notCamera(path: String, owner: String?): String? = when {
+        isScreenCapture(path) -> "스크린샷이나 화면 녹화"
+        isDownload(path) -> "다운로드"
+        isCameraApp(owner) || isCameraFolder(path) -> null
+        else -> "카메라로 찍은 게 아님 (저장한 앱 ${owner ?: "모름"})"
     }
 
-    private fun judgeImage(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Found? {
-        if (!isCameraShot(path, owner)) return null
+    private fun judgeImage(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
+        notCamera(path, owner)?.let { return Verdict(null, it) }
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
         val exif = runCatching { ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
-
         val at = exifTime(exif) ?: taken.takeIf { it > 0 } ?: (added * 1000)
-        if (abs(System.currentTimeMillis() - at) > RECENT_MS) return null
-
-        val model = exif?.getAttribute(ExifInterface.TAG_MODEL)?.trim()
-        if (!model.isNullOrBlank() && !model.equals(Build.MODEL, ignoreCase = true)) {
-            Store.log(ctx, "다른 기기 사진이라 넘겼어요 ($model)")
-            return null
-        }
-        // 저장한 앱을 모르는 사진은 이 폰 기종 이름이 EXIF 에 있어야 카메라로 찍은 것으로 본다
-        if (owner == null && model.isNullOrBlank()) return null
+        if (abs(System.currentTimeMillis() - at) > RECENT_MS) return Verdict(null, "찍은 지 30분이 지났어요")
         if (isDark(ctx, uri)) {
-            Store.log(ctx, "까만 사진은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
-            return null
+            return Verdict(null, "까만 사진 (스티커를 붙인 채 찍힌 것 같아요)", "까만 사진은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
         }
-        return Found(at, CameraSides.guess(ctx, exif), "사진")
+        return Verdict(Found(at, CameraSides.guess(ctx, exif), "사진"), "카메라 사진이라 뗌으로 봐요")
     }
 
-    private fun judgeVideo(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Found? {
-        if (!isCameraShot(path, owner)) return null
+    private fun judgeVideo(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
+        notCamera(path, owner)?.let { return Verdict(null, it) }
         val at = taken.takeIf { it > 0 } ?: (added * 1000)
-        if (abs(System.currentTimeMillis() - at) > RECENT_VIDEO_MS) return null
+        if (abs(System.currentTimeMillis() - at) > RECENT_VIDEO_MS) return Verdict(null, "찍은 지 3시간이 지났어요")
         val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
         if (isDark(ctx, uri)) {
-            Store.log(ctx, "까만 영상은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
-            return null
+            return Verdict(null, "까만 영상 (스티커를 붙인 채 찍힌 것 같아요)", "까만 영상은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
         }
         // 영상은 EXIF 가 없어 앞뒤를 모른다 → 둘 다
-        return Found(at, Side.UNKNOWN, "영상")
+        return Verdict(Found(at, Side.UNKNOWN, "영상"), "카메라 영상이라 뗌으로 봐요")
     }
 
     /** 96px 썸네일이 아주 어둡고 결이 없으면 까만 사진 */

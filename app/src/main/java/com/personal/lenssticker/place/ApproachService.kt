@@ -228,7 +228,7 @@ class ApproachService : Service() {
         Store.markStages(this, done + skipped + kind, System.currentTimeMillis())
         if (skipped.isNotEmpty()) Store.log(this, "${skipped.joinToString(", ") { it.emoji + " " + it.label }} 단계는 지나쳐서 건너뛰었어요")
         val final = kind == Rules.finalKind(s)
-        val quiet = Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && Rules.towerName(s) != null
+        val quiet = (Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && Rules.towerName(s) != null) || kind in s.muted
         Reminder.stage(this, kind, spot.name, reason, quiet = quiet, final = final)
         if (final) {
             finished = true

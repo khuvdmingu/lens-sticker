@@ -18,10 +18,12 @@ import com.personal.lenssticker.ui.CheckScreen
 import com.personal.lenssticker.ui.GateScreen
 import com.personal.lenssticker.ui.HomeScreen
 import com.personal.lenssticker.ui.Ink
+import com.personal.lenssticker.ui.StateWidget
+import com.personal.lenssticker.ui.SettingsScreen
 import kotlinx.coroutines.launch
 
 /** 화면: 홈 → 경로 정하기, 덮임 확인, 앱 설명 */
-private enum class Route { HOME, GATE, CHECK, ABOUT }
+private enum class Route { HOME, GATE, CHECK, ABOUT, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
             val r by route
             when (r) {
                 Route.HOME -> HomeScreen(
+                    onSettings = { route.value = Route.SETTINGS },
                     onGate = { route.value = Route.GATE },
                     onCheck = { route.value = Route.CHECK },
                     onAbout = { route.value = Route.ABOUT },
@@ -51,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 Route.GATE -> GateScreen(onBack = { route.value = Route.HOME })
                 Route.CHECK -> CheckScreen(onBack = { route.value = Route.HOME })
                 Route.ABOUT -> AboutScreen(onBack = { route.value = Route.HOME })
+                Route.SETTINGS -> SettingsScreen(onBack = { route.value = Route.HOME })
             }
         }
     }
@@ -66,6 +70,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             PhotoScanner.scan(applicationContext)
             GatePlace.sync(applicationContext)
+            StateWidget.refresh(applicationContext)
         }
     }
 

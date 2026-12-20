@@ -15,6 +15,7 @@ import com.personal.lenssticker.data.LiveState
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.place.ApproachService
 import com.personal.lenssticker.remind.ActionReceiver
+import com.personal.lenssticker.remind.Reminder
 
 /**
  * 홈 화면 상태 위젯 (4x1). 켜짐, 꺼짐을 색과 이모지로 보여 주고, 켜져 있으면 '붙였어요' 단추를 단다.
@@ -34,6 +35,10 @@ class StateWidget : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(app)
                 val ids = mgr.getAppWidgetIds(component(app))
                 if (ids.isNotEmpty()) mgr.updateAppWidget(ids, views(app))
+            }
+            runCatching {
+                val watching = ApproachService.running
+                Reminder.live(app, LiveState.of(app, Store.snap(app), watching), watching)
             }
         }
 

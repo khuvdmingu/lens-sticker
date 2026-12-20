@@ -7,9 +7,11 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.provider.MediaStore
+import com.personal.lenssticker.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -41,7 +43,12 @@ class PhotoWatchJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         scope.launch {
             try {
+                val before = Store.mediaCursor(applicationContext)
                 PhotoScanner.scan(applicationContext)
+                if (Store.mediaCursor(applicationContext) == before) {
+                    delay(5_000L)
+                    PhotoScanner.scan(applicationContext)
+                }
             } catch (_: Exception) {
                 // 다음 사진 때 다시 본다
             }
