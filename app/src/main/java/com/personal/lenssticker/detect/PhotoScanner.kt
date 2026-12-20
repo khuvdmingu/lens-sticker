@@ -28,7 +28,8 @@ import kotlin.math.max
 
 /**
  * 마지막으로 본 뒤 새로 들어온 사진과 영상을 훑어, 이 폰 카메라로 방금 찍은 것이 있으면 뗌으로 바꾼다.
- * 거르는 것: 스크린샷과 화면 녹화, 카메라 폴더 밖, 다른 기기 사진, 30분보다 오래된 사진, 까만 사진.
+ * 카메라 앱이 찍어 저장한 것만 센다. 다운로드, 스크린샷과 화면 녹화, 메신저로 받은 사진, 갤러리에서 고친 사본,
+ * 다른 기기 사진, 30분보다 오래된 사진, 까만 사진은 거른다.
  */
 object PhotoScanner {
     private val mutex = Mutex()
@@ -72,8 +73,8 @@ object PhotoScanner {
             })
         }
         if (canReadVideos(ctx)) {
-            maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, _ ->
-                if (needLook) judgeVideo(ctx, id, added, taken, path)?.let(found::add)
+            maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
+                if (needLook) judgeVideo(ctx, id, added, taken, path, owner)?.let(found::add)
             })
         }
         if (maxAdded != cursor0) Store.setMediaCursor(ctx, maxAdded)
@@ -140,14 +141,32 @@ object PhotoScanner {
         return "screenshot" in p || "screen record" in p || "screenrecord" in p || "screen_record" in p
     }
 
-    /** 카메라가 저장하는 곳: DCIM 아래, 사진 코치(Pictures/PhotoCoach), 또는 이름에 camera 가 든 앱 */
-    private fun isCameraPlace(path: String, owner: String?): Boolean {
+    /** 찍는 앱: 삼성 카메라(com.sec.android.app.camera) 같은 카메라 앱, Expert RAW, 사진 코치 */
+    private fun isCameraApp(owner: String?): Boolean {
+        val o = owner?.lowercase() ?: return false
+        return "camera" in o || "galaxyraw" in o || "photocoach" in o
+    }
+
+    /** 카메라 앱이 저장하는 폴더 (DCIM/Screenshots 같은 다른 DCIM 폴더는 아니다) */
+    private fun isCameraFolder(path: String): Boolean {
         val p = path.lowercase()
-        return p.startsWith("dcim/") || p.startsWith("pictures/photocoach") || owner?.contains("camera", ignoreCase = true) == true
+        return p.startsWith("dcim/camera") || p.startsWith("pictures/photocoach")
+    }
+
+    private fun isDownload(path: String): Boolean = path.lowercase().let { it.startsWith("download") || "/download" in it }
+
+    /**
+     * 카메라로 찍은 것인가: 스크린샷과 다운로드가 아니고, 카메라 앱이 저장했거나
+     * (저장한 앱을 모르면) 카메라 폴더에 있는 것. 갤러리, 메신저, 브라우저가 저장한 것은 아니다.
+     */
+    private fun isCameraShot(path: String, owner: String?): Boolean {
+        if (isScreenCapture(path) || isDownload(path)) return false
+        if (owner != null) return isCameraApp(owner)
+        return isCameraFolder(path)
     }
 
     private fun judgeImage(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Found? {
-        if (isScreenCapture(path) || !isCameraPlace(path, owner)) return null
+        if (!isCameraShot(path, owner)) return null
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
         val exif = runCatching { ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
 
@@ -159,6 +178,8 @@ object PhotoScanner {
             Store.log(ctx, "다른 기기 사진이라 넘겼어요 ($model)")
             return null
         }
+        // 저장한 앱을 모르는 사진은 이 폰 기종 이름이 EXIF 에 있어야 카메라로 찍은 것으로 본다
+        if (owner == null && model.isNullOrBlank()) return null
         if (isDark(ctx, uri)) {
             Store.log(ctx, "까만 사진은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
             return null
@@ -166,8 +187,8 @@ object PhotoScanner {
         return Found(at, CameraSides.guess(ctx, exif), "사진")
     }
 
-    private fun judgeVideo(ctx: Context, id: Long, added: Long, taken: Long, path: String): Found? {
-        if (isScreenCapture(path) || !path.lowercase().startsWith("dcim/")) return null
+    private fun judgeVideo(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Found? {
+        if (!isCameraShot(path, owner)) return null
         val at = taken.takeIf { it > 0 } ?: (added * 1000)
         if (abs(System.currentTimeMillis() - at) > RECENT_VIDEO_MS) return null
         val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)

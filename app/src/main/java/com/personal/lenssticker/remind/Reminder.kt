@@ -152,7 +152,7 @@ object Reminder {
                 .setSilent(false)
                 .setOnlyAlertOnce(false)
                 .setTimeoutAfter(if (final) 30 * 60_000L else 20 * 60_000L)
-                .addAction(0, "✅ 붙였어요", action(ctx, ActionReceiver.DONE, 2))
+                .addAction(0, "✅ 붙였어요, 끄기", action(ctx, ActionReceiver.DONE, 2))
             val tower = Rules.towerName(s)
             if (tower != null && kind.ordinal < Kind.TOWER.ordinal) {
                 b.addAction(0, "⏭ ${tower.take(8)}에서 붙일게요", action(ctx, ActionReceiver.HOLD, 6))
@@ -194,6 +194,7 @@ object Reminder {
             .setContentTitle("🚌 회사 가는 길을 보는 중이에요")
             .setContentText("지점에 오면 진동으로 알려요. 길어도 50분이면 꺼져요")
             .setContentIntent(openHome(ctx))
+            .addAction(0, "✅ 붙였어요, 전부 끄기", action(ctx, ActionReceiver.DONE, 2))
             .setOngoing(true)
             .setSilent(true)
             .build()
@@ -223,6 +224,7 @@ object Reminder {
     fun cancel(ctx: Context) {
         NotificationManagerCompat.from(ctx).cancel(ID_REMIND)
         NotificationManagerCompat.from(ctx).cancel(ID_STATE)
+        NotificationManagerCompat.from(ctx).cancel(ID_WATCH)
         ctx.getSystemService(AlarmManager::class.java)?.cancel(repeatIntent(ctx, Kind.GATE, ""))
     }
 

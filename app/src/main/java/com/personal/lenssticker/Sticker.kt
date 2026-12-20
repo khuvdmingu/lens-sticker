@@ -2,17 +2,21 @@ package com.personal.lenssticker
 
 import android.content.Context
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.place.ApproachService
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WindowAlarm
 import com.personal.lenssticker.remind.Reminder
 
 /** 붙음, 뗌을 바꿀 때 울타리, 알람, 알림까지 같이 맞춘다 */
 object Sticker {
+    /** 붙였어요 = 전부 끄기: 붙음으로 바꾸고, 알림, 다시 울림, 정밀 위치, 울타리, 알림 시간 알람을 모두 끈다 */
     fun markOn(ctx: Context, why: String) {
         val app = ctx.applicationContext
         Store.clear(app, why)
         Reminder.cancel(app)
+        if (ApproachService.stop(app)) Store.log(app, "🔒 정밀 위치도 껐어요")
         GatePlace.sync(app)
+        WindowAlarm.schedule(app)
     }
 
     fun markOff(ctx: Context, why: String, front: Boolean = true, back: Boolean = true) {

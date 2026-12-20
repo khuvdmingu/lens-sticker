@@ -133,10 +133,13 @@ private fun StatusCard(s: Snap, onCheck: () -> Unit) {
                 if (Rules.holdToday(s)) Txt("⏭ 오늘은 ${Rules.towerName(s) ?: "타워"}에서 붙이기로 했어요", Type.Meta)
             }
             VGap(16.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("붙였는지 확인", Modifier.weight(1f), tone = Tone.PRIMARY, onClick = onCheck)
-                PillButton("붙였어요", Modifier.weight(1f)) { Sticker.markOn(ctx, "홈에서 '붙였어요'") }
+            PillButton("✅ 붙였어요, 전부 끄기", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
+                Sticker.markOn(ctx, "홈에서 '붙였어요, 전부 끄기'")
             }
+            VGap(8.dp)
+            PillButton("🔍 붙였는지 확인", Modifier.fillMaxWidth(), onClick = onCheck)
+            VGap(8.dp)
+            Txt("누르면 오늘 알림, 다시 울림, 위치 보기를 다 꺼요. 다음에 카메라로 찍으면 다시 켜져요.", Type.Meta)
         } else {
             val last = if (s.clearedAt > 0L) "마지막: ${Rules.whenText(s.clearedAt)}, ${s.clearedWhy}" else "이 폰 카메라로 사진을 찍으면 뗀 걸로 알아요."
             Txt(last, Type.Soft)

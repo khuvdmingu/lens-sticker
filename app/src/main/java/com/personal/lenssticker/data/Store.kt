@@ -110,6 +110,7 @@ object Store {
     private const val K_STAGE_AT = "stage_at"
     private const val K_HOLD = "hold_day"
     private const val K_WIFI_KEY = "wifi_key"
+    private const val K_DEFAULT_VER = "default_ver"
     private const val LOG_MAX = 80
     const val GATE_MAX = 10
 
@@ -207,6 +208,10 @@ object Store {
     }
 
     fun setHold(ctx: Context, day: String) = prefs(ctx).edit().putString(K_HOLD, day).apply()
+
+    fun defaultVer(ctx: Context): Int = prefs(ctx).getInt(K_DEFAULT_VER, 0)
+
+    fun setDefaultVer(ctx: Context, v: Int) = prefs(ctx).edit().putInt(K_DEFAULT_VER, v).apply()
 
     fun setWifiKey(ctx: Context, key: String) {
         val k = key.trim()

@@ -45,6 +45,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.Ap
+import com.personal.lenssticker.data.DefaultRoute
 import com.personal.lenssticker.data.Gate
 import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
@@ -133,6 +134,7 @@ fun GateScreen(onBack: () -> Unit) {
     var name by remember { mutableStateOf(Store.snap(app).gates.firstOrNull { it.kind == first }?.name ?: defaultName(first)) }
     var paste by remember { mutableStateOf("") }
     var pasteMsg by remember { mutableStateOf("") }
+    var resetAsk by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
 
     // 건물 안 지점은 와이파이를 넉넉히 모으려고 45초, 바깥은 30초
@@ -308,6 +310,23 @@ fun GateScreen(onBack: () -> Unit) {
             }
             VGap(8.dp)
             Txt("'좌표 하나만'은 위에서 고른 종류와 이름으로 한 곳만 넣어요. 지도 앱에서 길게 눌러 복사한 좌표를 쓰면 돼요.", Type.Meta)
+        }
+
+        VGap(12.dp)
+        CardBox {
+            Txt("🏢 회사 기본 경로", Type.Title)
+            VGap(8.dp)
+            Txt("처음 열 때 들어간 회사 경로 ${DefaultRoute.gates(0L).size}곳과 회사 와이파이로 되돌려요. 현장에서 기록한 지점도 기본값으로 바뀌어요.", Type.Soft)
+            VGap(12.dp)
+            PillButton(if (resetAsk) "한 번 더 누르면 되돌려요" else "회사 기본 경로로 되돌리기", Modifier.fillMaxWidth()) {
+                if (!resetAsk) {
+                    resetAsk = true
+                } else {
+                    DefaultRoute.reset(app)
+                    Sticker.rearm(app)
+                    onBack()
+                }
+            }
         }
 
         VGap(12.dp)
