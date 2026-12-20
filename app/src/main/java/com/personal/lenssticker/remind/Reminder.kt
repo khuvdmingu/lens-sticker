@@ -22,6 +22,8 @@ import com.personal.lenssticker.R
 import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.data.Snap
+import com.personal.lenssticker.data.Live
 import com.personal.lenssticker.ui.StateWidget
 
 /**
@@ -32,14 +34,15 @@ object Reminder {
     const val CH_REMIND = "remind"
     const val CH_WATCH = "watch"
     const val CH_STATE = "state"
+    const val CH_LIVE = "live"
     const val ID_REMIND = 10
     const val ID_WATCH = 11
     const val ID_STATE = 12
+    const val ID_LIVE = 13
 
     /** 똑똑 뚜우, 두 번 (약 3초) */
     val PATTERN = longArrayOf(0, 160, 110, 160, 110, 620, 480, 160, 110, 160, 110, 620)
 
-    private const val REPEAT_MS = 3 * 60_000L
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -56,7 +59,11 @@ object Reminder {
             description = "스티커를 뗀 걸로 알았을 때 조용히 알려요"
             setShowBadge(false)
         }
-        nm.createNotificationChannels(listOf(remind, watch, state))
+        val live = NotificationChannel(CH_LIVE, "켜짐 표시", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "스티커를 뗀 동안 알림 줄에 조용히 떠 있어요 (설정에서 끌 수 있어요)"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannels(listOf(remind, watch, state, live))
     }
 
     private fun canPost(ctx: Context): Boolean =
@@ -104,7 +111,7 @@ object Reminder {
         kind == Kind.EARLY -> "🚌 $place 지나는 중 👀" to "📸 ${sides} 스티커 챙길 시간이에요. 곧 회사예요!"
         kind == Kind.ENTRY -> "🏁 $place, 거의 다 왔어요 ✋" to "📸 ${sides} 스티커를 미리 꺼내 두세요"
         kind == Kind.FOOD -> "🍱 밥 받고 나오면서 붙여요 🙌" to "📸 ${sides}에 스티커 붙이고 올라가요"
-        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요! 지하에서 밥 받으면 받고 올라가면서요"
+        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요! 타워 지하 식당에서 밥 받으면 받고 올라가면서요"
         else -> "🚨🚪 $place 앞이에요! 🚪🚨" to "🔒📸 ${sides} 스티커 붙였는지 꼭 봐요"
     }
 
@@ -131,12 +138,16 @@ object Reminder {
             ctx,
             when {
                 repeat -> "${kind.emoji} 한 번 더 울렸어요"
+                quiet && kind in s.muted -> "${kind.emoji} $place: 이 단계 알림은 꺼 둬서 조용히 넘겼어요 ($reason)"
                 quiet -> "${kind.emoji} $place: 타워에서 붙이기로 해서 조용히 넘겼어요 ($reason)"
                 else -> "${kind.emoji} $place 알림 ($reason)"
             },
         )
-        if (quiet) return
-        vibrate(ctx, pattern(kind))
+        if (quiet) {
+            StateWidget.refresh(ctx)
+            return
+        }
+        vibrate(ctx, strong(s, pattern(kind)))
         if (canPost(ctx)) {
             val (title, text) = words(kind, place, sides, repeat)
             val check = openCheck(ctx)
@@ -162,10 +173,10 @@ object Reminder {
             NotificationManagerCompat.from(ctx).notify(ID_REMIND, b.build())
         }
         StateWidget.refresh(ctx)
-        if (final && !repeat) {
+        if (final && !repeat && s.repeatMin > 0) {
             ctx.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + REPEAT_MS,
+                SystemClock.elapsedRealtime() + s.repeatMin * 60_000L,
                 repeatIntent(ctx, kind, place),
             )
         }
@@ -174,7 +185,8 @@ object Reminder {
     /** 뗀 걸로 알았을 때 조용한 알림 (소리, 진동 없음, 6시간 뒤 사라짐) */
     @SuppressLint("MissingPermission")
     fun armedNote(ctx: Context, text: String) {
-        if (!canPost(ctx)) return
+        // 켜짐 표시를 쓰면 그 알림이 대신 알려 준다
+        if (!canPost(ctx) || Store.snap(ctx).liveNote) return
         val n = NotificationCompat.Builder(ctx, CH_STATE)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("📸 스티커를 뗀 걸로 알았어요")
@@ -206,7 +218,7 @@ object Reminder {
     fun test(ctx: Context, kind: Kind) {
         val s = Store.snap(ctx)
         val place = s.gates.firstOrNull { it.kind == kind }?.name ?: kind.label
-        vibrate(ctx, pattern(kind))
+        vibrate(ctx, strong(s, pattern(kind)))
         if (!canPost(ctx)) return
         val (title, text) = words(kind, place, Rules.sidesText(s.front || !s.armed, s.back), false)
         val n = NotificationCompat.Builder(ctx, CH_REMIND)
@@ -228,6 +240,40 @@ object Reminder {
         NotificationManagerCompat.from(ctx).cancel(ID_STATE)
         NotificationManagerCompat.from(ctx).cancel(ID_WATCH)
         ctx.getSystemService(AlarmManager::class.java)?.cancel(repeatIntent(ctx, Kind.GATE, ""))
+    }
+
+    /**
+     * 켜짐 표시: 뗀 동안 알림 줄에 조용히 떠 있는 알림. 길을 보는 중이면 그 알림이 있으니 내린다.
+     * 위젯을 고칠 때(StateWidget.refresh) 같이 부른다.
+     */
+    @SuppressLint("MissingPermission")
+    fun live(ctx: Context, live: Live, watching: Boolean) {
+        val s = Store.snap(ctx)
+        if (!s.liveNote || !s.armed || watching || !canPost(ctx)) {
+            NotificationManagerCompat.from(ctx).cancel(ID_LIVE)
+            return
+        }
+        val n = NotificationCompat.Builder(ctx, CH_LIVE)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("${live.emoji} 렌즈 스티커 ${live.word}")
+            .setContentText(live.sub)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${live.title}\n${live.sub}"))
+            .setColor(StateWidget.accent(live.kind))
+            .setContentIntent(openHome(ctx))
+            .addAction(0, "✅ 붙였어요, 전부 끄기", action(ctx, ActionReceiver.DONE, 2))
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(ID_LIVE, n)
+    }
+
+    /** 진동 세기 '세게'면 같은 모양을 쉬었다가 한 번 더 */
+    fun strong(s: Snap, p: LongArray): LongArray {
+        if (!s.strongVibe || p.size < 2) return p
+        val rest = p.copyOfRange(1, p.size)
+        return if (p.size % 2 == 0) p + longArrayOf(500L) + rest else p + rest
     }
 
     /** 확인 단추를 눌렀을 때 짧게 한 번 */

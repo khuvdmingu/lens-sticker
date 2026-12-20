@@ -29,6 +29,20 @@ object Sticker {
         StateWidget.refresh(app)
     }
 
+    /** 오늘은 쉬어요 (재택, 휴가): 오늘 알림과 위치를 끈다. [on] 이 false 면 되돌린다 */
+    fun rest(ctx: Context, on: Boolean) {
+        val app = ctx.applicationContext
+        Store.setRest(app, if (on) com.personal.lenssticker.data.Rules.today() else "")
+        if (on) {
+            ApproachService.stop(app)
+            Reminder.cancel(app)
+        }
+        Store.log(app, if (on) "😴 오늘은 쉬는 날로 했어요. 오늘은 알리지 않아요" else "오늘 쉬기를 취소했어요")
+        GatePlace.sync(app)
+        WindowAlarm.schedule(app)
+        StateWidget.refresh(app)
+    }
+
     /** 처음 켤 때, 다시 켜졌을 때, 앱을 열 때: 감지와 알람을 다시 건다 */
     fun rearm(ctx: Context) {
         val app = ctx.applicationContext

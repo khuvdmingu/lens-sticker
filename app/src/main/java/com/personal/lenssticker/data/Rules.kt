@@ -19,7 +19,10 @@ object Rules {
 
     /** 지금 경로를 살펴야 하나: 뗌, 지점 있음, 평일 알림 시간, 오늘 마지막 단계 아직 안 울림 */
     fun shouldWatch(s: Snap): Boolean =
-        s.armed && s.gates.isNotEmpty() && inWindow(s) && s.remindedDay != today()
+        s.armed && s.gates.isNotEmpty() && inWindow(s) && s.remindedDay != today() && !restToday(s)
+
+    /** 오늘은 쉬는 날로 했나 (재택, 휴가) */
+    fun restToday(s: Snap): Boolean = s.restDay == today()
 
     /** 오늘 알린(또는 지나친) 단계 */
     fun stagesToday(s: Snap): Set<Kind> = if (s.stageDay == today()) s.stages else emptySet()

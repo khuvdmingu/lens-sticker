@@ -83,6 +83,16 @@ data class Snap(
     val holdDay: String = "",
     /** 회사 와이파이 이름에 들어가는 말. 폰 안에만 둔다 (코드와 저장소에 넣지 않음) */
     val wifiKey: String = "",
+    /** 알림을 끈 단계 (게이트는 끌 수 없다). 지나가면 기록만 남긴다 */
+    val muted: Set<Kind> = emptySet(),
+    /** 마지막 단계 뒤 다시 울림 (분). 0 이면 안 울림 */
+    val repeatMin: Int = 3,
+    /** 진동을 두 번 이어서 세게 */
+    val strongVibe: Boolean = false,
+    /** 켜져 있는 동안 알림 줄에 조용한 켜짐 알림을 둔다 */
+    val liveNote: Boolean = true,
+    /** 이 날은 쉬는 날 (재택, 휴가): 알림과 위치를 끈다 */
+    val restDay: String = "",
 )
 
 /**
@@ -111,6 +121,11 @@ object Store {
     private const val K_HOLD = "hold_day"
     private const val K_WIFI_KEY = "wifi_key"
     private const val K_DEFAULT_VER = "default_ver"
+    private const val K_MUTED = "muted"
+    private const val K_REPEAT = "repeat_min"
+    private const val K_STRONG = "strong_vibe"
+    private const val K_LIVE_NOTE = "live_note"
+    private const val K_REST = "rest_day"
     private const val LOG_MAX = 80
     const val GATE_MAX = 10
 
@@ -154,6 +169,11 @@ object Store {
         stageAt = p.getLong(K_STAGE_AT, 0L),
         holdDay = p.getString(K_HOLD, "") ?: "",
         wifiKey = p.getString(K_WIFI_KEY, "") ?: "",
+        muted = (p.getString(K_MUTED, "") ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet() - Kind.GATE,
+        repeatMin = p.getInt(K_REPEAT, 3),
+        strongVibe = p.getBoolean(K_STRONG, false),
+        liveNote = p.getBoolean(K_LIVE_NOTE, true),
+        restDay = p.getString(K_REST, "") ?: "",
     )
 
     // ---- 붙음, 뗌 ----
@@ -208,6 +228,21 @@ object Store {
     }
 
     fun setHold(ctx: Context, day: String) = prefs(ctx).edit().putString(K_HOLD, day).apply()
+
+    fun setMuted(ctx: Context, kind: Kind, mute: Boolean) {
+        if (kind == Kind.GATE) return
+        val now = snap(ctx).muted
+        val next = if (mute) now + kind else now - kind
+        prefs(ctx).edit().putString(K_MUTED, next.joinToString(",") { it.name }).apply()
+    }
+
+    fun setRepeat(ctx: Context, min: Int) = prefs(ctx).edit().putInt(K_REPEAT, min).apply()
+
+    fun setStrong(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(K_STRONG, on).apply()
+
+    fun setLiveNote(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(K_LIVE_NOTE, on).apply()
+
+    fun setRest(ctx: Context, day: String) = prefs(ctx).edit().putString(K_REST, day).apply()
 
     fun defaultVer(ctx: Context): Int = prefs(ctx).getInt(K_DEFAULT_VER, 0)
 

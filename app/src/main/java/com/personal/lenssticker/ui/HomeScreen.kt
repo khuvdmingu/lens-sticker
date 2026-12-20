@@ -56,7 +56,8 @@ import com.personal.lenssticker.remind.Reminder
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
+fun HomeScreen(
+    onSettings: () -> Unit,onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val s by remember { Store.flow(app) }.collectAsState()
@@ -83,17 +84,33 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt("렌즈 스티커", Type.Display, modifier = Modifier.weight(1f))
             LinkButton("앱 설명", color = Ink.TextSoft, onClick = onAbout)
+            LinkButton("⚙️ 설정", color = Ink.TextSoft, onClick = onSettings)
         }
         VGap(16.dp)
         val watching by ApproachService.watching.collectAsState()
         LiveBanner(LiveState.of(ctx, s, watching), tick)
+        if (s.armed && Rules.isWeekday()) {
+            VGap(4.dp)
+            val rest = Rules.restToday(s)
+            LinkButton(if (rest) "😴 오늘은 쉬는 날이에요. 취소" else "😴 오늘은 쉬어요 (재택, 휴가)", color = Ink.TextSoft) {
+                Sticker.rest(ctx, !rest)
+            }
+        }
         VGap(12.dp)
         StatusCard(s, onCheck)
         VGap(12.dp)
         if (!ready.all) {
             ReadyCard(
                 ready,
-                askMedia = { perms.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) },
+                askMedia = {
+                    perms.launch(
+                        arrayOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                        ),
+                    )
+                },
                 askFine = { perms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 askBackground = {
                     if (!ready.fine) {
@@ -107,8 +124,6 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
             VGap(12.dp)
         }
         RouteCard(s, onGate)
-        VGap(12.dp)
-        WindowCard(s)
         VGap(12.dp)
         LogCard(s)
         VGap(24.dp)
@@ -222,7 +237,12 @@ private fun ReadyCard(
     CardBox {
         Txt("준비", Type.Section)
         VGap(8.dp)
-        ReadyRow(r.media, "사진과 영상 보기", "새 사진으로 뗀 걸 알아요. '모두 허용'이어야 해요", "허용", askMedia)
+        val partial = PhotoScanner.access(ctx) == PhotoScanner.Access.PARTIAL
+        if (partial) {
+            ReadyRow(false, "사진과 영상 모두 허용", "지금은 '선택한 사진만'이라 새 사진을 못 봐요. 앱 설정에서 '모두 허용'으로 바꿔요", "앱 설정") { Ready.openAppSettings(ctx) }
+        } else {
+            ReadyRow(r.media, "사진과 영상 보기", "새 사진으로 뗀 걸 알아요. '모두 허용'이어야 해요", "허용", askMedia)
+        }
         ReadyRow(r.fine, "정확한 위치", "회사 가는 길 지점을 저장하고 가까이 왔는지 봐요", "허용", askFine)
         ReadyRow(r.background, "위치 항상 허용", "앱을 안 열어도 지점마다 알려요", "허용", askBackground)
         ReadyRow(r.notify, "알림", "진동 알림이 워치로도 가요", "허용", askNotify)
@@ -315,36 +335,8 @@ private fun RouteCard(s: Snap, onGate: () -> Unit) {
         }
         VGap(8.dp)
         PillButton(if (s.gates.isEmpty()) "경로 정하기" else "지점 더하기, 고치기", Modifier.fillMaxWidth(), onClick = onGate)
-        VGap(16.dp)
-        Txt("게이트까지 남았을 때 알릴 거리", Type.Label)
         VGap(8.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(30, 60, 90, 120).forEach { m ->
-                Chip("${m}m", s.alertM == m) { Store.setAlert(ctx, m) }
-            }
-        }
-        VGap(8.dp)
-        Txt("걸어서 60m는 1분쯤 전이에요. 건물 안이라 위치가 흐리면 타워 알림 2분 뒤에 게이트 알림을 보내요.", Type.Meta)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WindowCard(s: Snap) {
-    val ctx = LocalContext.current
-    CardBox {
-        Txt("알림 시간 (평일만)", Type.Section)
-        VGap(8.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Window.entries.forEach { w ->
-                Chip(w.label, s.window == w) {
-                    Store.setWindow(ctx, w)
-                    Sticker.rearm(ctx)
-                }
-            }
-        }
-        VGap(8.dp)
-        Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 월요일 아침에 알려요. 알림은 소리 없이 진동만 와요.", Type.Meta)
+        Txt("알림 시간, 알릴 거리, 단계별 알림은 ⚙️ 설정에서 바꿔요.", Type.Meta)
     }
 }
 

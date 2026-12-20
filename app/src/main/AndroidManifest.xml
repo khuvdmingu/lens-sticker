@@ -11,6 +11,8 @@
     <!-- 뗌 감지: 이 폰 카메라로 막 찍은 사진과 영상만 본다 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- '선택한 사진만 허용'인지 알아보려고 선언만 한다 (그러면 새 사진을 못 봐서 '모두 허용'을 부탁한다) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <!-- 게이트: 정밀 위치와 지오펜스(항상 허용), 와이파이 목록 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
