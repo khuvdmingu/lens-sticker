@@ -59,6 +59,13 @@ object Rules {
         return if ((c - '가') % 28 != 0) "을" else "를"
     }
 
+    /** 받침이 있으면 '이', 없으면 '가' (한글이 아니면 '가') */
+    fun iGa(word: String): String {
+        val c = word.trim().lastOrNull() ?: return "가"
+        if (c !in '가'..'힣') return "가"
+        return if ((c - '가') % 28 != 0) "이" else "가"
+    }
+
     /** 받침이 있으면 '이에요', 없으면 '예요' (한글이 아니면 '예요') */
     fun iEyo(word: String): String {
         val c = word.trim().lastOrNull() ?: return "예요"

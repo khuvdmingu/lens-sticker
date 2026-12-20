@@ -29,6 +29,8 @@ import kotlin.math.min
 
 /**
  * 회사 가는 길에만 잠깐 도는 정밀 위치 (포그라운드 서비스, 위치 종류). GPS 3초마다 + 와이파이 30초마다.
+ * 10초 넘게 묵은 위치와 1분 넘게 묵은 와이파이 결과는 쓰지 않는다. 와이파이는 가장 닮은 지점 하나만 본다.
+ * 회사 와이파이 이름(폰에 저장)을 정했으면 그 와이파이만 비교하고, 세게 보이면 건물 안(밥 단계)으로 본다.
  *
  * 지점 순서: 🚌 미리 → 🏁 입구 → 🍱 밥 → 🏢 타워 → 🚪 게이트. 단계마다 한 번씩 진동과 알림.
  * - 미리, 입구(바깥): 그 지점 반경 안에 들어오면 바로. 이미 더 안쪽이면 조용히 건너뛴다.
@@ -114,6 +116,8 @@ class ApproachService : Service() {
         val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3_000L)
             .setMinUpdateIntervalMillis(1_500L)
             .setWaitForAccurateLocation(false)
+            // 예전에 잡아 둔 위치를 다시 받지 않는다
+            .setMaxUpdateAgeMillis(0L)
             .build()
         val cb = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
@@ -135,6 +139,9 @@ class ApproachService : Service() {
             stopAll(null)
             return
         }
+        // 10초 넘게 묵은 위치는 버린다 (셔틀처럼 빨리 움직일 때 엉뚱한 단계를 막는다)
+        val ageMs = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
+        if (ageMs > 10_000L) return
         val acc = if (loc.hasAccuracy()) loc.accuracy else 999f
         val t = SystemClock.elapsedRealtime()
         val dists = s.gates.map { it to GatePlace.distance(loc.latitude, loc.longitude, it.lat, it.lng) }
@@ -233,12 +240,23 @@ class ApproachService : Service() {
         if (finished) return
         val s = Store.snap(this)
         if (!s.armed) return
-        val now = WifiPrint.results(this)
-        if (now.isEmpty()) return
-        val hits = s.gates.filter { it.wifi.isNotEmpty() }.mapNotNull { g ->
-            val m = WifiPrint.match(g.wifi, now)
-            if (m.ok) g to "와이파이 ${m.seen}/${m.of}" else null
+        val raw = WifiPrint.results(this)
+        if (raw.isEmpty()) return
+        val comp = WifiPrint.company(raw, s.wifiKey)
+        if (comp.isNotEmpty()) lastNearAt = SystemClock.elapsedRealtime()
+        val levels = WifiPrint.levels(WifiPrint.pick(raw, s.wifiKey))
+        val hits = mutableListOf<Pair<Gate, String>>()
+        // 회사 와이파이가 둘 넘게 세게(-75dBm 위) 보이면 회사 건물 안이다. GPS 가 흐려도 밥 단계로 본다
+        val strong = comp.maxOfOrNull { it.level } ?: -200
+        if (comp.size >= 2 && strong >= -75) {
+            s.gates.firstOrNull { it.kind == Kind.FOOD }?.let { hits += it to "회사 와이파이 ${comp.size}개 (가장 센 것 ${strong}dBm)" }
         }
+        // 여러 지점이 맞으면 가장 닮은 한 곳만 (타워 입구에서 게이트로 잘못 잡지 않게)
+        val best = s.gates.filter { it.wifi.isNotEmpty() }
+            .map { g -> g to WifiPrint.match(g.wifi, levels) }
+            .filter { it.second.ok }
+            .maxByOrNull { it.second.score }
+        if (best != null) hits += best.first to "와이파이 닮음 ${best.second.pct}% (${best.second.seen}/${best.second.of})"
         consider(hits)
     }
 

@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -136,20 +135,27 @@ fun GateScreen(onBack: () -> Unit) {
     var pasteMsg by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
 
+    // 건물 안 지점은 와이파이를 넉넉히 모으려고 45초, 바깥은 30초
+    val total = if (kind.indoor) 45 else 30
     if (step == Step.COLLECTING) {
         LaunchedEffect(Unit) {
             rec.start()
-            WifiPrint.requestScan(app)
+            val key = Store.snap(app).wifiKey
+            val scans = mutableListOf<List<Ap>>()
             val t0 = SystemClock.elapsedRealtime()
             while (true) {
+                // 12초마다 검색하고 5초 뒤 결과를 모은다 (안드로이드는 2분에 4번까지)
+                if (elapsed % 12 == 0) WifiPrint.requestScan(app)
+                if (elapsed % 12 == 5) scans += WifiPrint.fromScan(WifiPrint.pick(WifiPrint.results(app, 15_000L), key))
                 delay(1_000L)
                 elapsed = ((SystemClock.elapsedRealtime() - t0) / 1000).toInt()
                 val good = rec.fixes.count { it.acc <= 6f }
-                if (elapsed >= 30 || (elapsed >= 10 && good >= 10)) break
+                if (elapsed >= total || (!kind.indoor && elapsed >= 18 && good >= 10)) break
             }
             rec.stop()
             result = rec.average()
-            wifi = WifiPrint.fromScan(WifiPrint.results(app))
+            if (scans.isEmpty()) scans += WifiPrint.fromScan(WifiPrint.pick(WifiPrint.results(app), key))
+            wifi = WifiPrint.merge(scans)
             step = Step.REVIEW
         }
     }
@@ -219,7 +225,7 @@ fun GateScreen(onBack: () -> Unit) {
                 Step.IDLE -> {
                     Txt("그 자리에 서서 눌러 주세요", Type.Title)
                     VGap(8.dp)
-                    Txt("30초 동안 위치를 모아 정확한 것만 평균 내요. 그 자리의 와이파이 목록도 같이 저장해서 건물 안에서도 알아봐요 (접속은 안 해요).", Type.Soft)
+                    Txt("${total}초 동안 위치를 모아 정확한 것만 평균 내요. 와이파이도 여러 번 검색해 평균 내서 저장해요. 건물 안에서도 알아보려는 거예요 (접속은 안 해요).", Type.Soft)
                     VGap(16.dp)
                     PillButton("여기가 $cleanName${Rules.iEyo(cleanName)}", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) {
                         elapsed = 0
@@ -233,7 +239,7 @@ fun GateScreen(onBack: () -> Unit) {
                     val now = last?.let { "지금 정확도 ${it.acc.toInt()}m" } ?: "위치를 기다리는 중"
                     Txt("${rec.fixes.size}개 모았어요. $now", Type.Soft)
                     VGap(12.dp)
-                    Bar(elapsed / 30f, Ink.Primary)
+                    Bar(elapsed / total.toFloat(), Ink.Primary)
                     VGap(8.dp)
                     Txt("가만히 들고 있어 주세요.", Type.Meta)
                 }
@@ -269,7 +275,7 @@ fun GateScreen(onBack: () -> Unit) {
         CardBox {
             Txt("경로 한 번에 넣기", Type.Title)
             VGap(8.dp)
-            Txt("한 줄에 한 곳씩: 종류 | 이름 | 위도, 경도 | 반경(m). 종류는 미리, 입구, 밥, 타워, 게이트. 넣으면 지금 경로를 통째로 바꿔요.", Type.Soft)
+            Txt("한 줄에 한 곳씩: 종류 | 이름 | 위도, 경도 | 반경(m). 종류는 미리, 입구, 밥, 타워, 게이트. '📶 와이파이 | 이름에 들어가는 말' 줄로 회사 와이파이도 정해요. 넣으면 지금 경로를 통째로 바꿔요.", Type.Soft)
             VGap(12.dp)
             InputBox(paste, { paste = it }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
             if (pasteMsg.isNotEmpty()) {
@@ -279,11 +285,12 @@ fun GateScreen(onBack: () -> Unit) {
             VGap(12.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("이 경로로 바꾸기", Modifier.weight(1f), tone = Tone.PRIMARY) {
-                    val (list, err) = parseRoute(paste)
-                    if (err != null) {
-                        pasteMsg = err
+                    val r = parseRoute(paste)
+                    if (r.err != null) {
+                        pasteMsg = r.err
                     } else {
-                        Store.replaceRoute(app, list)
+                        Store.replaceRoute(app, r.gates)
+                        r.wifiKey?.let { Store.setWifiKey(app, it) }
                         Sticker.rearm(app)
                         onBack()
                     }
@@ -303,9 +310,11 @@ fun GateScreen(onBack: () -> Unit) {
             Txt("'좌표 하나만'은 위에서 고른 종류와 이름으로 한 곳만 넣어요. 지도 앱에서 길게 눌러 복사한 좌표를 쓰면 돼요.", Type.Meta)
         }
 
+        VGap(12.dp)
+        WifiKeyCard(app)
         if (Store.snap(app).gates.isNotEmpty()) {
             VGap(12.dp)
-            MeasureCard(app)
+            CheckHereCard(app)
         }
         VGap(24.dp)
     }
@@ -334,43 +343,95 @@ private fun InputBox(value: String, onChange: (String) -> Unit, hint: String, si
     }
 }
 
-/** 지금 자리에서 가장 가까운 지점까지 거리 재기 (알릴 거리를 고를 때) */
+/** 회사 와이파이 이름에 들어가는 말. 폰 안에만 저장한다 */
 @Composable
-private fun MeasureCard(app: Context) {
+private fun WifiKeyCard(app: Context) {
+    var key by remember { mutableStateOf(Store.snap(app).wifiKey) }
+    var msg by remember { mutableStateOf("") }
+    CardBox {
+        Txt("📶 회사 와이파이", Type.Title)
+        VGap(8.dp)
+        Txt("이름에 이 말이 들어간 와이파이만 회사 것으로 봐요. 사람들 핫스팟이 섞이지 않고, 세게 보이면 건물 안인 걸 알아요. 폰 안에만 저장해요.", Type.Soft)
+        VGap(12.dp)
+        InputBox(key, { key = it }, "이름에 들어가는 말", singleLine = true)
+        if (msg.isNotEmpty()) {
+            VGap(8.dp)
+            Txt(msg, Type.Meta)
+        }
+        VGap(12.dp)
+        PillButton("저장", Modifier.fillMaxWidth()) {
+            Store.setWifiKey(app, key)
+            val n = WifiPrint.company(WifiPrint.results(app, 5 * 60_000L), key).size
+            msg = if (key.isBlank()) "지웠어요." else "저장했어요. 최근 검색에서 회사 와이파이 ${n}개가 보였어요."
+        }
+    }
+}
+
+/**
+ * 지금 여기서 재기: 15초 동안 GPS 와 와이파이를 보고, 지점마다 GPS 거리와 와이파이 닮음을 보여 준다.
+ * 현장에서 '여기서 무엇으로 알아보나'를 확인하는 용도.
+ */
+@Composable
+private fun CheckHereCard(app: Context) {
     val rec = remember { Recorder(app) }
     var running by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var acc by remember { mutableFloatStateOf(0f) }
+    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var verdict by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
     if (running) {
         LaunchedEffect(Unit) {
+            val s0 = Store.snap(app)
             rec.start()
-            delay(10_000L)
+            WifiPrint.requestScan(app)
+            delay(6_000L)
+            val first = WifiPrint.results(app, 10_000L)
+            delay(3_000L)
+            WifiPrint.requestScan(app)
+            delay(6_000L)
             rec.stop()
-            val r = rec.average()
-            val g = r?.let { GatePlace.nearest(Store.snap(app).gates, it.lat, it.lng) }
-            text = if (r == null || g == null) "위치를 못 잡았어요" else "${g.first.kind.emoji} '${g.first.name}'까지 약 ${g.second.toInt()}m"
-            acc = r?.acc ?: 0f
+            val raw = (first + WifiPrint.results(app, 10_000L))
+            val comp = WifiPrint.company(raw, s0.wifiKey)
+            val levels = WifiPrint.levels(WifiPrint.pick(raw, s0.wifiKey))
+            val fix = rec.average()
+            val out = mutableListOf<String>()
+            out += if (fix == null) "📡 GPS 를 못 잡았어요" else "📡 GPS 정확도 ${fix.acc.toInt()}m"
+            if (s0.wifiKey.isNotBlank()) {
+                out += if (comp.isEmpty()) "📶 회사 와이파이가 안 보여요" else "📶 회사 와이파이 ${comp.size}개 (가장 센 것 ${comp.maxOf { it.level }}dBm)"
+            }
+            var best: Pair<Gate, Int>? = null
+            var gpsIn: Gate? = null
+            s0.gates.sortedBy { it.kind.ordinal }.forEach { g ->
+                val d = fix?.let { GatePlace.distance(it.lat, it.lng, g.lat, g.lng).toInt() }
+                val m = if (g.wifi.isNotEmpty()) WifiPrint.match(g.wifi, levels) else null
+                val gps = d?.let { "GPS ${it}m" } ?: "GPS 없음"
+                val wf = m?.let { "와이파이 ${it.pct}%${if (it.ok) " 맞음" else ""}" } ?: "와이파이 저장 안 함"
+                out += "${g.kind.emoji} ${g.name}: $gps, $wf"
+                if (m != null && m.ok && (best == null || m.pct > best!!.second)) best = g to m.pct
+                if (d != null && d <= g.radius(s0.alertM) && (gpsIn == null || g.kind.ordinal > gpsIn!!.kind.ordinal)) gpsIn = g
+            }
+            lines = out
+            verdict = when {
+                best != null -> "지금이라면: ${best!!.first.kind.emoji} ${best!!.first.name} (와이파이로)"
+                gpsIn != null -> "지금이라면: ${gpsIn!!.kind.emoji} ${gpsIn!!.name} (GPS 로)"
+                comp.size >= 2 -> "지금이라면: 회사 건물 안 (회사 와이파이로)"
+                else -> "지금이라면: 어느 지점도 아니에요"
+            }
             running = false
         }
     }
     CardBox {
-        Txt("지금 거리 재기", Type.Title)
+        Txt("🎯 지금 여기서 재기", Type.Title)
         VGap(8.dp)
-        Txt("알림을 받고 싶은 자리에 서서 재 보면, 알릴 거리를 고르기 쉬워요.", Type.Soft)
-        if (text.isNotEmpty()) {
+        Txt("15초 동안 GPS 와 와이파이를 보고, 지점마다 얼마나 맞는지 보여 줘요. 현장에서 알림이 제자리에서 울릴지 확인할 때 써요.", Type.Soft)
+        if (lines.isNotEmpty()) {
             VGap(12.dp)
-            Row {
-                Txt(text, Type.Label)
-                if (acc > 0f) {
-                    HGap(8.dp)
-                    Txt("(정확도 ${acc.toInt()}m)", Type.Meta)
-                }
-            }
+            lines.forEach { Txt(it, Type.Meta, color = Ink.TextSoft) }
+            VGap(8.dp)
+            Txt(verdict, Type.Label)
         }
         VGap(12.dp)
-        PillButton(if (running) "10초 재는 중" else "재기", Modifier.fillMaxWidth(), enabled = !running) {
-            text = ""
+        PillButton(if (running) "15초 재는 중" else "재기", Modifier.fillMaxWidth(), enabled = !running) {
+            lines = emptyList()
             running = true
         }
     }
@@ -386,21 +447,29 @@ private fun parseLatLng(s: String): Pair<Double, Double>? {
     return la to ln
 }
 
-/** '종류 | 이름 | 위도, 경도 | 반경' 줄들을 지점 목록으로. 틀리면 (빈 목록, 까닭) */
-private fun parseRoute(text: String): Pair<List<Gate>, String?> {
+private class RouteText(val gates: List<Gate>, val wifiKey: String?, val err: String?)
+
+/** '종류 | 이름 | 위도, 경도 | 반경' 줄들을 지점 목록으로. '📶 와이파이 | 말' 줄은 회사 와이파이 이름 */
+private fun parseRoute(text: String): RouteText {
     val now = System.currentTimeMillis()
     val out = mutableListOf<Gate>()
+    var key: String? = null
+    fun fail(msg: String) = RouteText(emptyList(), null, msg)
     text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEachIndexed { i, line ->
         val parts = line.split('|').map { it.trim() }
         val n = i + 1
-        if (parts.size < 3) return emptyList<Gate>() to "${n}번째 줄: '|'로 종류, 이름, 좌표를 나눠 주세요."
-        val kind = Kind.find(parts[0]) ?: return emptyList<Gate>() to "${n}번째 줄: 종류를 모르겠어요 (미리, 입구, 밥, 타워, 게이트)."
+        if (parts[0].contains("와이파이") || parts[0].contains("📶")) {
+            key = parts.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return fail("${n}번째 줄: 와이파이 이름에 들어가는 말을 넣어 주세요.")
+            return@forEachIndexed
+        }
+        if (parts.size < 3) return fail("${n}번째 줄: '|'로 종류, 이름, 좌표를 나눠 주세요.")
+        val kind = Kind.find(parts[0]) ?: return fail("${n}번째 줄: 종류를 모르겠어요 (미리, 입구, 밥, 타워, 게이트).")
         val name = parts[1].ifEmpty { defaultName(kind) }
-        val ll = parseLatLng(parts[2]) ?: return emptyList<Gate>() to "${n}번째 줄: 좌표를 모르겠어요."
+        val ll = parseLatLng(parts[2]) ?: return fail("${n}번째 줄: 좌표를 모르겠어요.")
         val r = parts.getOrNull(3)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         out += Gate(name, ll.first, ll.second, 0f, emptyList(), now, kind, r.coerceIn(0, 3000))
     }
-    if (out.isEmpty()) return emptyList<Gate>() to "넣을 줄이 없어요."
-    if (out.size > Store.GATE_MAX) return emptyList<Gate>() to "${Store.GATE_MAX}곳까지 넣을 수 있어요."
-    return out to null
+    if (out.isEmpty()) return fail("넣을 지점 줄이 없어요.")
+    if (out.size > Store.GATE_MAX) return fail("${Store.GATE_MAX}곳까지 넣을 수 있어요.")
+    return RouteText(out, key, null)
 }

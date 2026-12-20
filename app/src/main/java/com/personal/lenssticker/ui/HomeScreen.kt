@@ -229,6 +229,11 @@ private fun RouteCard(s: Snap, onGate: () -> Unit) {
                 VGap(4.dp)
                 Txt(meText, Type.Meta)
             }
+            VGap(4.dp)
+            Txt(
+                if (s.wifiKey.isNotBlank()) "📶 회사 와이파이 이름을 정했어요. 건물 안은 와이파이로 알아봐요." else "📶 회사 와이파이 이름을 정하면 건물 안에서 더 정확해요.",
+                Type.Meta,
+            )
             VGap(8.dp)
             s.gates.withIndex().sortedBy { it.value.kind.ordinal }.forEach { (i, g) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

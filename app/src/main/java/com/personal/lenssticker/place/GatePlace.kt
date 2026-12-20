@@ -65,9 +65,10 @@ object GatePlace {
             val anchor = s.gates.lastOrNull { it.kind == Kind.GATE }
                 ?: s.gates.lastOrNull { it.kind == Kind.TOWER }
                 ?: s.gates.last()
-            val fences = listOf(fence("wake", anchor, WAKE_M)) + s.gates.mapIndexed { i, g ->
-                // 100m 아래 울타리는 잘 안 맞아서 넉넉히 잡고, 정확한 판단은 정밀 위치가 한다
-                fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat())
+            val fences = listOf(fence("wake", anchor, WAKE_M, 30_000)) + s.gates.mapIndexed { i, g ->
+                // 100m 아래 울타리는 잘 안 맞아서 넉넉히 잡고, 정확한 판단은 정밀 위치가 한다.
+                // 셔틀이 빨리 지나가니 지점 울타리는 10초 안에 알려 달라고 한다
+                fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat(), 10_000)
             }
             val req = GeofencingRequest.Builder()
                 // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우)
@@ -88,12 +89,12 @@ object GatePlace {
         }
     }
 
-    private fun fence(id: String, g: Gate, r: Float): Geofence = Geofence.Builder()
+    private fun fence(id: String, g: Gate, r: Float, responsiveMs: Int): Geofence = Geofence.Builder()
         .setRequestId(id)
         .setCircularRegion(g.lat, g.lng, r)
         .setExpirationDuration(Geofence.NEVER_EXPIRE)
         .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER)
-        .setNotificationResponsiveness(30_000)
+        .setNotificationResponsiveness(responsiveMs)
         .build()
 
     /** 가장 가까운 지점과 거리(m) */

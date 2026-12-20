@@ -81,6 +81,8 @@ data class Snap(
     val stageAt: Long = 0L,
     /** 이 날은 타워 전까지 조용히 ('타워에서 붙일게요') */
     val holdDay: String = "",
+    /** 회사 와이파이 이름에 들어가는 말. 폰 안에만 둔다 (코드와 저장소에 넣지 않음) */
+    val wifiKey: String = "",
 )
 
 /**
@@ -107,6 +109,7 @@ object Store {
     private const val K_STAGES = "stages"
     private const val K_STAGE_AT = "stage_at"
     private const val K_HOLD = "hold_day"
+    private const val K_WIFI_KEY = "wifi_key"
     private const val LOG_MAX = 80
     const val GATE_MAX = 10
 
@@ -149,6 +152,7 @@ object Store {
         stages = (p.getString(K_STAGES, "") ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet(),
         stageAt = p.getLong(K_STAGE_AT, 0L),
         holdDay = p.getString(K_HOLD, "") ?: "",
+        wifiKey = p.getString(K_WIFI_KEY, "") ?: "",
     )
 
     // ---- 붙음, 뗌 ----
@@ -203,6 +207,12 @@ object Store {
     }
 
     fun setHold(ctx: Context, day: String) = prefs(ctx).edit().putString(K_HOLD, day).apply()
+
+    fun setWifiKey(ctx: Context, key: String) {
+        val k = key.trim()
+        prefs(ctx).edit().putString(K_WIFI_KEY, k).apply()
+        log(ctx, if (k.isEmpty()) "📶 회사 와이파이 이름을 지웠어요" else "📶 '$k'${Rules.iGa(k)} 들어간 와이파이를 회사 것으로 봐요")
+    }
 
     // ---- 경로 지점 ----
 
