@@ -24,17 +24,20 @@ import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.remind.Reminder
+import com.personal.lenssticker.ui.StateWidget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * 회사 가는 길에만 잠깐 도는 정밀 위치 (포그라운드 서비스, 위치 종류). GPS 3초마다 + 와이파이 30초마다.
  * 10초 넘게 묵은 위치와 1분 넘게 묵은 와이파이 결과는 쓰지 않는다. 와이파이는 가장 닮은 지점 하나만 본다.
- * 회사 와이파이 이름(폰에 저장)을 정했으면 그 와이파이만 비교하고, 세게 보이면 건물 안(밥 단계)으로 본다.
+ * 회사 와이파이 이름(폰에 저장)을 정했으면 그 와이파이만 비교하고, 세게 보이면 캠퍼스 안(입구 단계)으로 본다.
  *
  * 지점 순서: 🚌 미리 → 🏁 입구 → 🍱 밥 → 🏢 타워 → 🚪 게이트. 단계마다 한 번씩 진동과 알림.
  * - 미리, 입구(바깥): 그 지점 반경 안에 들어오면 바로. 이미 더 안쪽이면 조용히 건너뛴다.
- * - 밥, 타워(실내): GPS 가 흐려서 반경을 넉넉히 보고, 한 단계씩 차례로, 앞 알림과 2분은 띄운다.
+ * - 밥, 타워(실내): GPS 가 흐려서 반경을 넉넉히 보고, 실제로 들른 곳만 알리고, 앞 알림과 2분은 띄운다.
  * - 게이트: 알릴 거리 안에서 다가오는 중이거나, 게이트 와이파이가 보이면 바로.
  *   못 잡으면 타워 알림 2분 뒤(게이트 와이파이를 저장했으면 5분 뒤)에 알린다.
  * 마지막 단계가 울리면 오늘은 끝. 5분 동안 어느 지점 근처(800m)도 아니면 쉬고(다음 지점 울타리에서 다시 켬),
@@ -52,9 +55,17 @@ class ApproachService : Service() {
         private const val WIFI_EVERY_MS = 30_000L
         private const val TICK_MS = 10_000L
 
+        private val watchingFlow = MutableStateFlow(false)
+
+        /** 앱 배너가 지켜보는 '지금 길을 보는 중' */
+        val watching: StateFlow<Boolean> = watchingFlow
+
         @Volatile
         var running = false
-            private set
+            private set(value) {
+                field = value
+                watchingFlow.value = value
+            }
 
         /** 돌고 있으면 멈춘다 (포그라운드 알림도 같이 사라진다). 멈췄으면 true */
         fun stop(ctx: Context): Boolean {
@@ -104,6 +115,7 @@ class ApproachService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        StateWidget.refresh(this)
         finished = false
         val now = SystemClock.elapsedRealtime()
         startedAt = now
@@ -200,14 +212,8 @@ class ApproachService : Service() {
         val k = top.kind
         // 이미 지나온 단계면 다시 알리지 않는다 (점심에 공원 쪽으로 나가도 조용히)
         if (k.ordinal <= (done.maxOfOrNull { it.ordinal } ?: -1)) return
-        val next: Kind = when (k) {
-            // 게이트는 확실할 때만 hits 에 들어오니 바로 간다
-            Kind.GATE, Kind.EARLY, Kind.ENTRY -> k
-            // 실내는 밥 → 타워 차례로 (지점이 있는 단계만)
-            else -> listOf(Kind.FOOD, Kind.TOWER)
-                .filter { it.ordinal <= k.ordinal && it !in done && s.gates.any { g -> g.kind == it } }
-                .firstOrNull() ?: return
-        }
+        // 실제로 들른 지점만 알린다. 밥을 안 먹고 타워로 바로 가는 날은 밥 단계를 조용히 건너뛴다
+        val next: Kind = k
         if (next.indoor && next != Kind.GATE && done.isNotEmpty() && System.currentTimeMillis() - s.stageAt < GAP_MS) return
         val spot = hits.firstOrNull { it.first.kind == next }?.first ?: s.gates.first { it.kind == next }
         val reason = if (spot === top) why else "${top.kind.emoji} ${top.name} $why"
@@ -252,10 +258,10 @@ class ApproachService : Service() {
         if (comp.isNotEmpty()) lastNearAt = SystemClock.elapsedRealtime()
         val levels = WifiPrint.levels(WifiPrint.pick(raw, s.wifiKey))
         val hits = mutableListOf<Pair<Gate, String>>()
-        // 회사 와이파이가 둘 넘게 세게(-75dBm 위) 보이면 회사 건물 안이다. GPS 가 흐려도 밥 단계로 본다
+        // 회사 와이파이가 둘 넘게 세게(-75dBm 위) 보이면 캠퍼스 건물 안이다. 어느 건물인지는 몰라서 입구 단계까지만 본다
         val strong = comp.maxOfOrNull { it.level } ?: -200
         if (comp.size >= 2 && strong >= -75) {
-            s.gates.firstOrNull { it.kind == Kind.FOOD }?.let { hits += it to "회사 와이파이 ${comp.size}개 (가장 센 것 ${strong}dBm)" }
+            s.gates.firstOrNull { it.kind == Kind.ENTRY }?.let { hits += it to "회사 와이파이 ${comp.size}개 (가장 센 것 ${strong}dBm)" }
         }
         // 여러 지점이 맞으면 가장 닮은 한 곳만 (타워 입구에서 게이트로 잘못 잡지 않게)
         val best = s.gates.filter { it.wifi.isNotEmpty() }
@@ -305,6 +311,7 @@ class ApproachService : Service() {
         callback = null
         main.removeCallbacksAndMessages(null)
         running = false
+        StateWidget.refresh(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -314,6 +321,7 @@ class ApproachService : Service() {
         callback = null
         main.removeCallbacksAndMessages(null)
         running = false
+        StateWidget.refresh(this)
         super.onDestroy()
     }
 }

@@ -22,6 +22,7 @@ import com.personal.lenssticker.R
 import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.ui.StateWidget
 
 /**
  * 알림과 진동. 소리는 늘 없다. 진동은 알림 채널이 아니라 직접 알람 용도로 울린다
@@ -103,7 +104,7 @@ object Reminder {
         kind == Kind.EARLY -> "🚌 $place 지나는 중 👀" to "📸 ${sides} 스티커 챙길 시간이에요. 곧 회사예요!"
         kind == Kind.ENTRY -> "🏁 $place, 거의 다 왔어요 ✋" to "📸 ${sides} 스티커를 미리 꺼내 두세요"
         kind == Kind.FOOD -> "🍱 밥 받고 나오면서 붙여요 🙌" to "📸 ${sides}에 스티커 붙이고 올라가요"
-        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요!"
+        kind == Kind.TOWER -> "🏢 $place 들어왔어요 🚨" to "🚪 게이트 전에 ${sides}에 스티커 붙여요! 지하에서 밥 받으면 받고 올라가면서요"
         else -> "🚨🚪 $place 앞이에요! 🚪🚨" to "🔒📸 ${sides} 스티커 붙였는지 꼭 봐요"
     }
 
@@ -160,6 +161,7 @@ object Reminder {
             b.addAction(0, "🔍 확인", check)
             NotificationManagerCompat.from(ctx).notify(ID_REMIND, b.build())
         }
+        StateWidget.refresh(ctx)
         if (final && !repeat) {
             ctx.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,

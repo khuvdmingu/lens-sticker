@@ -4,7 +4,13 @@ import android.Manifest
 import android.location.Location
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,17 +34,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.Kind
+import com.personal.lenssticker.data.Live
+import com.personal.lenssticker.data.LiveKind
+import com.personal.lenssticker.data.LiveState
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.data.Window
 import com.personal.lenssticker.detect.PhotoScanner
+import com.personal.lenssticker.place.ApproachService
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.remind.Reminder
 import kotlinx.coroutines.launch
@@ -73,6 +85,9 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
             LinkButton("앱 설명", color = Ink.TextSoft, onClick = onAbout)
         }
         VGap(16.dp)
+        val watching by ApproachService.watching.collectAsState()
+        LiveBanner(LiveState.of(ctx, s, watching), tick)
+        VGap(12.dp)
         StatusCard(s, onCheck)
         VGap(12.dp)
         if (!ready.all) {
@@ -100,15 +115,58 @@ fun HomeScreen(onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
     }
 }
 
+/** 맨 위 배너: 켜짐, 꺼짐을 색, 이모지, 큰 글자로. 위젯과 같은 상태를 보여 준다 */
+@Composable
+private fun LiveBanner(live: Live, tick: Int) {
+    val ctx = LocalContext.current
+    val accent = Color(StateWidget.accent(live.kind))
+    val shape = remember { SquircleShape(Radii.Card, Radii.SMOOTHING) }
+    val pulse = rememberInfiniteTransition(label = "live")
+    val alpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "dot",
+    )
+    var placed by remember(tick) { mutableStateOf(StateWidget.placed(ctx)) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(accent.copy(alpha = if (live.kind == LiveKind.OFF) 0.08f else 0.16f))
+            .border(1.5.dp, accent.copy(alpha = 0.7f), shape)
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(live.emoji, Type.Display)
+            HGap(12.dp)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt(live.word, Type.Display.copy(color = accent))
+                    if (live.kind == LiveKind.WATCHING) {
+                        HGap(8.dp)
+                        Dot(accent.copy(alpha = alpha), size = 12.dp)
+                    }
+                }
+                Txt(live.title, Type.Label)
+            }
+        }
+        VGap(8.dp)
+        Txt(live.sub, Type.Soft)
+        if (!placed) {
+            VGap(8.dp)
+            LinkButton("📌 홈 화면에 상태 위젯 놓기", color = accent) {
+                if (!StateWidget.requestPin(ctx)) placed = true
+            }
+        }
+    }
+}
+
 @Composable
 private fun StatusCard(s: Snap, onCheck: () -> Unit) {
     val ctx = LocalContext.current
     CardBox {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(if (s.armed) Ink.Warn else Ink.Good)
-            HGap(12.dp)
-            Txt(if (s.armed) "스티커를 뗐어요" else "스티커 붙어 있어요", Type.Title)
-        }
+        Txt("자세히", Type.Title)
         VGap(8.dp)
         if (s.armed) {
             val how = when (s.armedWhy) {
