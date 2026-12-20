@@ -127,7 +127,7 @@ object Reminder {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n평일 아침 게이트 앞에서 진동으로 알려 드릴게요."))
             .setContentIntent(openHome(ctx))
-            .addAction(0, "아직 붙어 있어요", action(ctx, ActionReceiver.DONE, 5))
+            .addAction(0, "아직 붙어 있어요", action(ctx, ActionReceiver.STILL_ON, 5))
             .setAutoCancel(true)
             .setSilent(true)
             .setTimeoutAfter(6 * 60 * 60_000L)
