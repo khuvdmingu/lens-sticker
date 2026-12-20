@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 렌즈 고리(흰색) 위에 비스듬히 붙인 스티커(보라), 오른쪽 위 모서리가 접힘(초록) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,36 A18,18 0 1,1 53.99,36 Z"
+        android:strokeColor="#ECEEF2"
+        android:strokeWidth="5" />
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-12">
+        <path
+            android:pathData="M40,40 L62,40 L68,46 L68,68 L40,68 Z"
+            android:fillColor="#8C9EFF" />
+        <path
+            android:pathData="M62,40 L62,46 L68,46 Z"
+            android:fillColor="#5FD08F" />
+    </group>
+</vector>

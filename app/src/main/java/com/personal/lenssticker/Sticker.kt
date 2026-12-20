@@ -1,0 +1,32 @@
+package com.personal.lenssticker
+
+import android.content.Context
+import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.place.GatePlace
+import com.personal.lenssticker.place.WindowAlarm
+import com.personal.lenssticker.remind.Reminder
+
+/** 붙음, 뗌을 바꿀 때 울타리, 알람, 알림까지 같이 맞춘다 */
+object Sticker {
+    fun markOn(ctx: Context, why: String) {
+        val app = ctx.applicationContext
+        Store.clear(app, why)
+        Reminder.cancel(app)
+        GatePlace.sync(app)
+    }
+
+    fun markOff(ctx: Context, why: String, front: Boolean = true, back: Boolean = true) {
+        val app = ctx.applicationContext
+        if (Store.arm(app, front, back, why, System.currentTimeMillis())) Store.log(app, "뗌으로 바꿨어요 ($why)")
+        GatePlace.sync(app)
+        WindowAlarm.schedule(app)
+    }
+
+    /** 처음 켤 때, 다시 켜졌을 때, 앱을 열 때: 감지와 알람을 다시 건다 */
+    fun rearm(ctx: Context) {
+        val app = ctx.applicationContext
+        com.personal.lenssticker.detect.PhotoWatchJob.schedule(app)
+        GatePlace.sync(app)
+        WindowAlarm.schedule(app)
+    }
+}

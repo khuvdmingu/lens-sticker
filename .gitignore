@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+# 서명 키는 저장소에 넣지 않는다 (원본: work/_keys/lens-sticker)
+*.p12
+*.jks
+*.keystore

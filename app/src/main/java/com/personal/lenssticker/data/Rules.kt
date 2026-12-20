@@ -1,0 +1,56 @@
+package com.personal.lenssticker.data
+
+import java.text.SimpleDateFormat
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.Date
+import java.util.Locale
+
+/** 언제 알리나. 주말(토, 일)은 늘 끈다. 주말에 뗀 것은 월요일 아침 알림 시간에 알린다 */
+object Rules {
+    fun isWeekday(d: LocalDate = LocalDate.now()): Boolean =
+        d.dayOfWeek != DayOfWeek.SATURDAY && d.dayOfWeek != DayOfWeek.SUNDAY
+
+    fun inWindow(s: Snap, now: LocalDateTime = LocalDateTime.now()): Boolean =
+        isWeekday(now.toLocalDate()) && now.hour >= s.window.startH && now.hour < s.window.endH
+
+    fun today(): String = LocalDate.now().toString()
+
+    /** 지금 게이트를 살펴야 하나: 뗌, 게이트 있음, 평일 알림 시간, 오늘 아직 안 울림 */
+    fun shouldWatch(s: Snap): Boolean =
+        s.armed && s.gates.isNotEmpty() && inWindow(s) && s.remindedDay != today()
+
+    /** 다음 알림 시간의 시작이나 끝 (그때 울타리를 켜거나 지운다) */
+    fun nextBoundary(s: Snap, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+        for (i in 0..8) {
+            val d = now.toLocalDate().plusDays(i.toLong())
+            if (!isWeekday(d)) continue
+            val start = d.atTime(s.window.startH, 0)
+            val end = if (s.window.endH >= 24) d.plusDays(1).atStartOfDay() else d.atTime(s.window.endH, 0)
+            if (start.isAfter(now)) return start
+            if (end.isAfter(now)) return end
+        }
+        return now.plusDays(1)
+    }
+
+    fun sidesText(front: Boolean, back: Boolean): String = when {
+        front && !back -> "앞 카메라"
+        back && !front -> "뒤 카메라"
+        else -> "앞과 뒤 카메라"
+    }
+
+    /** 받침이 있으면 '을', 없으면 '를' (한글이 아니면 '을') */
+    fun eulReul(word: String): String {
+        val c = word.trim().lastOrNull() ?: return "을"
+        if (c !in '가'..'힣') return "을"
+        return if ((c - '가') % 28 != 0) "을" else "를"
+    }
+
+    private val whenFmt = SimpleDateFormat("M월 d일 a h:mm", Locale.KOREAN)
+    private val shortFmt = SimpleDateFormat("M/d HH:mm", Locale.KOREAN)
+
+    fun whenText(ms: Long): String = synchronized(whenFmt) { whenFmt.format(Date(ms)) }
+
+    fun shortText(ms: Long): String = synchronized(shortFmt) { shortFmt.format(Date(ms)) }
+}

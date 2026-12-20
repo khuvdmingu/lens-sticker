@@ -1,0 +1,69 @@
+package com.personal.lenssticker
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.lifecycleScope
+import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.detect.PhotoScanner
+import com.personal.lenssticker.place.GatePlace
+import com.personal.lenssticker.ui.CheckScreen
+import com.personal.lenssticker.ui.GateScreen
+import com.personal.lenssticker.ui.HomeScreen
+import com.personal.lenssticker.ui.Ink
+import kotlinx.coroutines.launch
+
+/** 화면: 홈 → 게이트 정하기, 덮임 확인 */
+private enum class Route { HOME, GATE, CHECK }
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN = "open"
+        const val OPEN_CHECK = "check"
+    }
+
+    private val route = mutableStateOf(Route.HOME)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Ink.Bg.toArgb()),
+            navigationBarStyle = SystemBarStyle.dark(Ink.Bg.toArgb()),
+        )
+        super.onCreate(savedInstanceState)
+        Store.initMediaCursor(this)
+        Sticker.rearm(this)
+        handle(intent)
+        setContent {
+            val r by route
+            when (r) {
+                Route.HOME -> HomeScreen(onGate = { route.value = Route.GATE }, onCheck = { route.value = Route.CHECK })
+                Route.GATE -> GateScreen(onBack = { route.value = Route.HOME })
+                Route.CHECK -> CheckScreen(onBack = { route.value = Route.HOME })
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 놓친 사진이 있는지 훑고 울타리를 맞춘다 (사진 감지 작업이 막혔을 때를 대비)
+        lifecycleScope.launch {
+            PhotoScanner.scan(applicationContext)
+            GatePlace.sync(applicationContext)
+        }
+    }
+
+    private fun handle(i: Intent?) {
+        if (i?.getStringExtra(EXTRA_OPEN) == OPEN_CHECK) route.value = Route.CHECK
+    }
+}

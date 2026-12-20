@@ -1,0 +1,78 @@
+# 렌즈 스티커 안드로이드 앱(APK)을 빌드한다 (사진 코치와 같은 방식, PC 에서는 빌드하지 않음).
+# 서명 키는 저장소 Secrets 의 LS_KEYSTORE_B64 / LS_KEYSTORE_PASSWORD (원본: work/_keys/lens-sticker).
+# 키가 없으면 디버그 APK 를 만들어 Artifacts 에 7일 보관한다 (설치는 되지만 빌드마다 서명이 달라 덮어 설치가 안 됨).
+# 주의: paths-ignore 때문에 .md 만 바꾼 푸시로는 돌지 않는다. 다시 돌리려면 Actions 화면의 Run workflow.
+name: Android APK
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 서명 키 확인
+        env:
+          B64: ${{ secrets.LS_KEYSTORE_B64 }}
+          PW: ${{ secrets.LS_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$B64" ] || [ -z "$PW" ]; then
+            echo "::warning::서명 키 시크릿이 없어 디버그 APK 만 만듭니다."
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+          else
+            echo "$B64" | base64 -d > "$RUNNER_TEMP/ls.p12"
+            echo "LS_KEYSTORE=$RUNNER_TEMP/ls.p12" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: APK 빌드
+        env:
+          LS_KEYSTORE_PASSWORD: ${{ secrets.LS_KEYSTORE_PASSWORD }}
+          LS_VERSION_CODE: ${{ github.run_number }}
+          LS_VERSION_NAME: 0.1.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          if [ "$SIGNED" = "1" ]; then
+            ./gradlew assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/lens-sticker.apk"
+          else
+            ./gradlew assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/lens-sticker.apk"
+          fi
+
+      - name: Artifacts 에 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: lens-sticker-${{ github.run_number }}
+          path: ${{ runner.temp }}/lens-sticker.apk
+          retention-days: 7
+
+      - name: Releases 에 올리기 (main, 서명된 판만)
+        if: env.SIGNED == '1' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.1.${{ github.run_number }}"
+          gh release create "$TAG" "$RUNNER_TEMP/lens-sticker.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "렌즈 스티커 $TAG" \
+            --notes "커밋 ${GITHUB_SHA::7} 기준 빌드. 폰에서 lens-sticker.apk 를 받아 설치하세요." \
+            --latest
