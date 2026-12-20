@@ -56,6 +56,12 @@ class ApproachService : Service() {
         var running = false
             private set
 
+        /** 돌고 있으면 멈춘다 (포그라운드 알림도 같이 사라진다). 멈췄으면 true */
+        fun stop(ctx: Context): Boolean {
+            if (!running) return false
+            return runCatching { ctx.stopService(Intent(ctx, ApproachService::class.java)) }.getOrDefault(false)
+        }
+
         fun start(ctx: Context) {
             try {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, ApproachService::class.java))
