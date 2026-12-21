@@ -71,8 +71,10 @@ object GatePlace {
                 fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat(), 10_000)
             }
             val req = GeofencingRequest.Builder()
-                // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우)
-                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우).
+                // 이미 켜 둔 울타리를 다시 넣을 때(앱을 열 때마다 등)는 알리지 않는다. 그러지 않으면
+                // 정밀 위치가 쉬러 간 뒤에도 앱을 열 때마다 5분씩 다시 켜진다 (배터리)
+                .setInitialTrigger(if (wasOn) 0 else GeofencingRequest.INITIAL_TRIGGER_ENTER)
                 .addGeofences(fences)
                 .build()
             client.addGeofences(req, pending(app))

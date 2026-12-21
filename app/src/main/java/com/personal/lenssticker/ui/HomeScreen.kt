@@ -275,6 +275,8 @@ private fun RouteCard(s: Snap, onGate: () -> Unit) {
     var inside by remember { mutableStateOf(false) }
     var me by remember { mutableStateOf<Location?>(null) }
     var meText by remember { mutableStateOf("") }
+    // 지우기는 두 번 눌러야 한다 (현장에서 기록한 와이파이까지 한 번에 사라지므로)
+    var delAsk by remember { mutableStateOf<Int?>(null) }
     CardBox {
         Txt("회사 가는 길", Type.Section)
         VGap(8.dp)
@@ -326,9 +328,14 @@ private fun RouteCard(s: Snap, onGate: () -> Unit) {
                         Txt("${g.kind.label}, 반경 ${g.radius(s.alertM)}m, $acc, 와이파이 ${g.wifi.size}개", Type.Meta)
                     }
                     LinkButton("지도") { openInMaps(ctx, g) }
-                    LinkButton("지우기", color = Ink.Danger) {
-                        Store.removeGate(ctx, i)
-                        Sticker.rearm(ctx)
+                    LinkButton(if (delAsk == i) "한 번 더" else "지우기", color = Ink.Danger) {
+                        if (delAsk != i) {
+                            delAsk = i
+                        } else {
+                            delAsk = null
+                            Store.removeGate(ctx, i)
+                            Sticker.rearm(ctx)
+                        }
                     }
                 }
             }

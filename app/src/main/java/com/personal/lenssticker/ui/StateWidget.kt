@@ -24,6 +24,12 @@ import com.personal.lenssticker.remind.Reminder
 class StateWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         runCatching { mgr.updateAppWidget(ids, views(ctx.applicationContext)) }
+        // 30분마다 오는 갱신 때 켜짐 표시 알림 글(오늘, 내일 등)도 같이 고친다
+        runCatching {
+            val app = ctx.applicationContext
+            val watching = ApproachService.running
+            Reminder.live(app, LiveState.of(app, Store.snap(app), watching), watching)
+        }
     }
 
     companion object {
