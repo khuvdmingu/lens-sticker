@@ -193,7 +193,7 @@ fun RouteMap(spots: List<Gate>, alertM: Int, me: Location?, inside: Boolean, mod
     fun screen(o: Offset) = center + (o - center) * zoom + pan
 
     // 점 자리: 확대한 자리에서 너무 가까운 것끼리 묶어 둘레로 벌린다
-    val marks = if (frame == null) emptyList() else {
+    val marks: List<Mark> = if (frame == null) emptyList() else {
         val list = order.mapIndexed { i, g -> screen(frame.base(g.lat, g.lng)).let { p -> Mark(g, i + 1, p, p) } }
         val groups = mutableListOf<MutableList<Mark>>()
         list.forEach { m ->
