@@ -7,7 +7,7 @@ name: Android APK
 on:
   push:
     branches: [main, 'feat/**']
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', 'ios/**', 'tools/ios*/**', 'tools/ios_*', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
