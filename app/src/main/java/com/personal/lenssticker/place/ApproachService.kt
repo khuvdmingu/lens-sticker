@@ -240,7 +240,9 @@ class ApproachService : Service() {
         val skipped = Kind.entries.filter { it.ordinal < kind.ordinal && it !in done && watch.any { g -> g.kind == it } }
         Store.markStages(this, round, done + skipped + kind, Rules.spotsToday(s) + same, System.currentTimeMillis())
         if (skipped.isNotEmpty()) Store.log(this, "${skipped.joinToString(", ") { it.emoji + " " + it.label }} 단계는 지나쳐서 건너뛰었어요")
-        val quiet = Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && Rules.towerName(s) != null
+        // '타워에서 붙일게요'로 조용히 하는 건 이번 차례에 타워나 게이트가 남아 있을 때만 (점심에 식당만 보는 차례는 알린다)
+        val later = Rules.finalKind(s)?.let { it.ordinal >= Kind.TOWER.ordinal } == true
+        val quiet = Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && later
         Reminder.stage(this, kind, spot.name, reason, quiet = quiet, final = final)
         if (final) {
             finished = true
