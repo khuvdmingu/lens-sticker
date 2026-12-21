@@ -23,6 +23,11 @@ xcrun simctl ui "$DEV" appearance dark
 xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$DEV" "$APP" || fail "설치가 안 돼요"
 for p in photos location-always camera; do xcrun simctl privacy "$DEV" grant $p $ID || echo "$p 권한은 못 줬어요"; done
+# 사진 전체 접근은 위 명령만으로는 안 들어간다. 가상 아이폰의 권한 표에 직접 적는다 (2 = 허용, 판 2)
+TCC="$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Library/TCC/TCC.db"
+echo "권한 표: $(sqlite3 "$TCC" "select service, auth_value, auth_version from access where client='$ID'" | tr '\n' ' ')"
+sqlite3 "$TCC" "update access set auth_value=2, auth_version=2 where client='$ID' and service like 'kTCCServicePhotos%'"
+xcrun simctl spawn "$DEV" launchctl stop com.apple.tccd 2>/dev/null || true
 DATA=$(xcrun simctl get_app_container "$DEV" $ID data)
 STATE="$DATA/Library/Application Support/state.json"
 shot() { xcrun simctl io "$DEV" screenshot "$OUT/$1.png" >/dev/null 2>&1; }
@@ -31,16 +36,22 @@ for l in reversed(json.load(open(sys.argv[1]))["log"]): print("  ", l["text"])' 
 
 step "처음 열기: 기본 경로가 들어가는지 (개수만)"
 xcrun simctl launch "$DEV" $ID >/dev/null || fail "앱이 안 열려요"
-sleep 6
+sleep 5
 grep -o '회사 기본 경로를 넣었어요 ([0-9]*곳)' "$STATE" || fail "기본 경로가 안 들어갔어요"
 xcrun simctl terminate "$DEV" $ID; rm -f "$STATE"
 
 step "화면 찍기"
-for s in home settings spot check about; do
-  xcrun simctl launch "$DEV" $ID -demo armed -screen $s >/dev/null
-  sleep 5; shot "1-$s"
+for x in home:0 home:560 home:1120 settings:0 settings:620 settings:1240 settings:1860 spot:0 spot:620 check:0; do
+  xcrun simctl launch "$DEV" $ID -demo armed -screen "${x%:*}" -scroll "${x#*:}" >/dev/null
+  sleep 3; shot "1-${x/:/-}"
   xcrun simctl terminate "$DEV" $ID
 done
+
+step "권한 확인"
+xcrun simctl launch "$DEV" $ID -demo report >/dev/null; sleep 3
+grep -o '점검: 사진 접근[^"]*' "$STATE"
+grep -q '사진 접근 전체' "$STATE" || fail "사진 권한이 안 들어갔어요"
+xcrun simctl terminate "$DEV" $ID
 
 step "사진 시험: 다른 카메라는 넘기고 아이폰 사진만"
 alert() { grep -q "$1" "$STATE" 2>/dev/null; }
@@ -55,7 +66,7 @@ step "길 시험: 앱을 끈 채로 사진을 찍고 역에 도착하기"
 xcrun simctl terminate "$DEV" $ID
 swift "$HERE/photo.swift" /tmp/shot.jpg "Apple" "iPhone back camera" && xcrun simctl addmedia "$DEV" /tmp/shot.jpg
 xcrun simctl location "$DEV" set 37.0000,127.0000
-if until_log "🚌 시험 역 알림" 40; then
+if until_log "🚌 시험 역 알림" 30; then
   echo "✅ 꺼져 있던 앱이 깨어나 알렸어요"
 else
   echo "::warning::꺼진 앱은 안 깨어났어요. 한 번 열고 뒤로 보내서 이어서 봐요"
@@ -63,14 +74,14 @@ else
   xcrun simctl launch "$DEV" $ID -demo route >/dev/null; sleep 4
   xcrun simctl launch "$DEV" com.apple.Preferences >/dev/null; sleep 3
   xcrun simctl location "$DEV" set 37.0000,127.0000
-  until_log "🚌 시험 역 알림" 40
+  until_log "🚌 시험 역 알림" 30
 fi
 shot 2-early
 xcrun simctl location "$DEV" set 37.0100,127.0000; until_log "🏁 시험 입구 알림" 30
 xcrun simctl location "$DEV" set 37.0206,127.0000; until_log "🚪 시험 게이트 알림" 30; sleep 2; shot 3-gate
-xcrun simctl launch "$DEV" $ID -demo route >/dev/null; sleep 3; shot 4-home
+xcrun simctl launch "$DEV" $ID -demo report >/dev/null; sleep 4; shot 4-home
 logs | tee "$OUT/log.txt"
-for w in "사진을 보고 뗀 걸로" "🚌 시험 역 알림" "🏁 시험 입구 알림" "🚪 시험 게이트 알림"; do
+for w in "사진을 보고 뗀 걸로" "🚌 시험 역 알림" "🏁 시험 입구 알림" "🚪 시험 게이트 알림" "온 알림 .*시험 게이트"; do
   grep -q "$w" "$OUT/log.txt" && echo "✅ $w" || { echo "::error::없어요: $w"; BAD=1; }
 done
 step 끝
