@@ -32,7 +32,8 @@ object DefaultRoute {
     fun applyIfNeeded(ctx: Context): Boolean {
         if (Store.defaultVer(ctx) >= VER) return false
         val s = Store.snap(ctx)
-        val recorded = s.gates.any { it.wifi.isNotEmpty() }
+        // 현장 기록이 있거나 직접 고친 경로는 덮어쓰지 않는다
+        val recorded = s.gates.any { it.precious } || Store.routeEdited(ctx)
         if (!recorded) Store.replaceRoute(ctx, gates(System.currentTimeMillis()))
         if (s.wifiKey.isBlank()) Store.setWifiKey(ctx, WIFI_KEY)
         Store.setDefaultVer(ctx, VER)
@@ -43,6 +44,7 @@ object DefaultRoute {
     /** 경로 화면의 '회사 기본 경로로 되돌리기' */
     fun reset(ctx: Context) {
         Store.replaceRoute(ctx, gates(System.currentTimeMillis()))
+        Store.setRouteEdited(ctx, false)
         Store.setWifiKey(ctx, WIFI_KEY)
         Store.setDefaultVer(ctx, VER)
         Store.log(ctx, "🏢 회사 기본 경로로 되돌렸어요")

@@ -64,12 +64,15 @@ object GatePlace {
             }
             // 오늘 이미 같은 울타리를 걸어 뒀으면 건드리지 않는다. 다시 넣으면 앱을 열 때마다 정밀 위치가 켜지고(배터리),
             // 처음 알림을 빼고 다시 넣으면 막 들어와서 아직 안 온 신호가 지워져 알림을 놓칠 수 있다
-            val sig = Rules.today() + "|" + s.gates.joinToString(";") { "${it.kind},${it.lat},${it.lng},${it.radius(s.alertM)}" }
+            val spots = Rules.watchGates(s)
+            val sig = Rules.round(s) + "|" + spots.joinToString(";") { "${s.gates.indexOf(it)},${it.id},${it.lat},${it.lng},${it.radius(s.alertM)}" }
             if (wasOn && Store.fenceSig(app) == sig) return
-            val anchor = s.gates.lastOrNull { it.kind == Kind.GATE }
-                ?: s.gates.lastOrNull { it.kind == Kind.TOWER }
-                ?: s.gates.last()
-            val fences = listOf(fence("wake", anchor, WAKE_M, 30_000)) + s.gates.mapIndexed { i, g ->
+            val anchor = spots.lastOrNull { it.kind == Kind.GATE }
+                ?: spots.lastOrNull { it.kind == Kind.TOWER }
+                ?: spots.last()
+            val fences = listOf(fence("wake", anchor, WAKE_M, 30_000)) + spots.map { g ->
+                // 울타리 이름은 전체 목록의 자리 번호 (GeofenceReceiver 가 이름을 찾을 때 쓴다)
+                val i = s.gates.indexOf(g)
                 // 100m 아래 울타리는 잘 안 맞아서 넉넉히 잡고, 정확한 판단은 정밀 위치가 한다.
                 // 셔틀이 빨리 지나가니 지점 울타리는 10초 안에 알려 달라고 한다
                 fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat(), 10_000)
@@ -79,16 +82,26 @@ object GatePlace {
                 .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
                 .addGeofences(fences)
                 .build()
-            client.addGeofences(req, pending(app))
-                .addOnSuccessListener {
-                    if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${s.gates.size}곳)")
-                    Store.setFenceSig(app, sig)
-                    Store.setFenceOn(app, true)
+            val add = {
+                client.addGeofences(req, pending(app))
+                    .addOnSuccessListener {
+                        if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${spots.size}곳)")
+                        Store.setFenceSig(app, sig)
+                        Store.setFenceOn(app, true)
+                    }
+                    .addOnFailureListener { e ->
+                        Store.setFenceOn(app, false)
+                        Store.log(app, "울타리를 못 켰어요: ${e.message ?: e.javaClass.simpleName}")
+                    }
+            }
+            if (wasOn) {
+                // 장소가 줄었을 때 옛 울타리가 남지 않게 지우고 다시 건다. 그사이 붙였거나 시간이 끝났으면 안 건다
+                client.removeGeofences(pending(app)).addOnCompleteListener {
+                    if (Rules.shouldWatch(Store.snap(app))) runCatching { add() }
                 }
-                .addOnFailureListener { e ->
-                    Store.setFenceOn(app, false)
-                    Store.log(app, "울타리를 못 켰어요: ${e.message ?: e.javaClass.simpleName}")
-                }
+            } else {
+                add()
+            }
         } catch (e: Exception) {
             Store.log(app, "울타리를 못 켰어요: ${e.javaClass.simpleName}")
         }

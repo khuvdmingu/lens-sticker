@@ -24,12 +24,13 @@ object LiveState {
         }
         val problem = when {
             s.gates.isEmpty() -> "회사 가는 길이 없어요"
+            s.gates.none { it.on } -> "켜 둔 장소가 없어요"
             !GatePlace.hasFine(ctx) || !GatePlace.hasBackground(ctx) -> "위치 권한이 모자라요"
             !NotificationManagerCompat.from(ctx).areNotificationsEnabled() -> "알림이 꺼져 있어요"
             else -> null
         }
         if (problem != null) return Live(LiveKind.PROBLEM, "⚠️", "켜짐, 확인 필요", "뗐지만 알림이 못 가요", "$problem. 앱을 열어 주세요")
-        if (s.remindedDay == Rules.today()) return Live(LiveKind.ALERT, "🚨", "붙여 주세요", "게이트까지 알렸어요", "붙였으면 ✅ 붙였어요를 눌러 꺼요")
+        if (Rules.reminded(s)) return Live(LiveKind.ALERT, "🚨", "붙여 주세요", "게이트까지 알렸어요", "붙였으면 ✅ 붙였어요를 눌러 꺼요")
         if (Rules.restToday(s)) return Live(LiveKind.ON, "😴", "켜짐, 오늘은 쉬어요", "오늘은 알리지 않아요", nextText(s))
         if (watching) {
             val hold = if (Rules.holdToday(s)) "⏭ ${Rules.towerName(s) ?: "타워"} 전까지 조용히  " else ""
@@ -41,26 +42,22 @@ object LiveState {
     /** 🚌✓  🏁  🍱  🏢  🚪 (오늘 지난 단계에 ✓) */
     fun stageLine(s: Snap): String {
         val done = Rules.stagesToday(s)
-        return s.gates.map { it.kind }.distinct().sortedBy { it.ordinal }
+        return s.gates.filter { it.on }.map { it.kind }.distinct().sortedBy { it.ordinal }
             .joinToString("  ") { k -> if (k in done) "${k.emoji}✓" else k.emoji }
     }
 
     /** 다음에 언제 알리나 */
     fun nextText(s: Snap, now: LocalDateTime = LocalDateTime.now()): String {
         val rest = Rules.restToday(s)
-        if (!rest && Rules.inWindow(s, now)) return "지금 알림 시간이에요. 회사 2.5km 안에 오면 길을 봐요"
-        for (i in 0..8) {
-            val d = now.toLocalDate().plusDays(i.toLong())
-            if (!Rules.isWeekday(d)) continue
-            if (i == 0 && (rest || now.hour >= s.window.endH)) continue
-            val day = when (i) {
-                0 -> "오늘"
-                1 -> "내일"
-                else -> dayName(d.dayOfWeek)
-            }
-            return if (s.window == Window.ALLDAY) "$day 회사 가는 길에 알려요" else "$day 아침 ${s.window.startH}시부터 회사 가는 길에 알려요"
+        if (!rest && Plan.live(s, now).isNotEmpty()) return "지금 알림 시간이에요. 회사 2.5km 안에 오면 길을 봐요"
+        val at = Plan.nextOpen(s, now, skipToday = rest) ?: return "알림이 올 시간이 없어요"
+        val day = when (at.toLocalDate()) {
+            now.toLocalDate() -> "오늘"
+            now.toLocalDate().plusDays(1) -> "내일"
+            else -> dayName(at.dayOfWeek)
         }
-        return "평일 아침 회사 가는 길에 알려요"
+        val m = at.hour * 60 + at.minute
+        return if (m == 0) "$day 회사 가는 길에 알려요" else "$day ${Plan.clock(m)}부터 회사 가는 길에 알려요"
     }
 
     private fun dayName(d: DayOfWeek): String = when (d) {

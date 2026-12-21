@@ -47,7 +47,7 @@ object Reminder {
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         val remind = NotificationChannel(CH_REMIND, "회사 가는 길 스티커 알림", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "평일 아침 회사 가는 길 지점마다 진동으로 알려요 (소리 없음)"
+            description = "회사 가는 길 장소마다 진동으로 알려요 (소리 없음)"
             enableVibration(false)
             setSound(null, null)
         }
@@ -138,7 +138,6 @@ object Reminder {
             ctx,
             when {
                 repeat -> "${kind.emoji} 한 번 더 울렸어요"
-                quiet && kind in s.muted -> "${kind.emoji} $place: 이 단계 알림은 꺼 둬서 조용히 넘겼어요 ($reason)"
                 quiet -> "${kind.emoji} $place: 타워에서 붙이기로 해서 조용히 넘겼어요 ($reason)"
                 else -> "${kind.emoji} $place 알림 ($reason)"
             },
@@ -191,7 +190,7 @@ object Reminder {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("📸 스티커를 뗀 걸로 알았어요")
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n평일 아침 회사 가는 길에 진동으로 알려 드릴게요."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n정해 둔 요일과 시간에 회사 가는 길에서 진동으로 알려 드릴게요."))
             .setContentIntent(openHome(ctx))
             .addAction(0, "✅ 아직 붙어 있어요", action(ctx, ActionReceiver.STILL_ON, 5))
             .setAutoCancel(true)
@@ -215,9 +214,9 @@ object Reminder {
 
     /** 알림 미리 보기: 단계 하나를 그대로 보여 준다 (상태는 바꾸지 않는다) */
     @SuppressLint("MissingPermission")
-    fun test(ctx: Context, kind: Kind) {
+    fun test(ctx: Context, kind: Kind, name: String? = null) {
         val s = Store.snap(ctx)
-        val place = s.gates.firstOrNull { it.kind == kind }?.name ?: kind.label
+        val place = name ?: s.gates.firstOrNull { it.kind == kind }?.name ?: kind.label
         vibrate(ctx, strong(s, pattern(kind)))
         if (!canPost(ctx)) return
         val (title, text) = words(kind, place, Rules.sidesText(s.front || !s.armed, s.back), false)
