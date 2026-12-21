@@ -79,7 +79,7 @@ fi
 shot 2-early
 xcrun simctl location "$DEV" set 37.0100,127.0000; until_log "🏁 시험 입구 알림" 30
 xcrun simctl location "$DEV" set 37.0206,127.0000; until_log "🚪 시험 게이트 알림" 30; sleep 2; shot 3-gate
-xcrun simctl launch "$DEV" $ID -demo report >/dev/null; sleep 4; shot 4-home
+xcrun simctl launch --terminate-running-process "$DEV" $ID -demo report >/dev/null; sleep 4; shot 4-home
 logs | tee "$OUT/log.txt"
 for w in "사진을 보고 뗀 걸로" "🚌 시험 역 알림" "🏁 시험 입구 알림" "🚪 시험 게이트 알림" "온 알림 .*시험 게이트"; do
   grep -q "$w" "$OUT/log.txt" && echo "✅ $w" || { echo "::error::없어요: $w"; BAD=1; }
