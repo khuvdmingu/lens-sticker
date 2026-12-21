@@ -20,6 +20,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.personal.lenssticker.data.Gate
 import com.personal.lenssticker.data.Kind
+import com.personal.lenssticker.data.Plan
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
@@ -40,7 +41,8 @@ import kotlin.math.min
  * - 밥, 타워(실내): GPS 가 흐려서 반경을 넉넉히 보고, 실제로 들른 곳만 알리고, 앞 알림과 2분은 띄운다.
  * - 게이트: 알릴 거리 안에서 다가오는 중이거나, 게이트 와이파이가 보이면 바로.
  *   못 잡으면 타워 알림 2분 뒤(게이트 와이파이를 저장했으면 5분 뒤)에 알린다.
- * 마지막 단계가 울리면 오늘은 끝. 5분 동안 어느 지점 근처(800m)도 아니면 쉬고(다음 지점 울타리에서 다시 켬),
+ * 장소마다 켜 둔 요일과 시간에만 알린다 ([Plan]). 같은 단계에 장소가 여럿이면 들른 곳마다 한 번씩.
+ * 마지막 단계가 울리면 이번 차례는 끝. 5분 동안 어느 지점 근처(800m)도 아니면 쉬고(다음 지점 울타리에서 다시 켬),
  * 길어도 50분이면 끈다.
  */
 class ApproachService : Service() {
@@ -86,6 +88,9 @@ class ApproachService : Service() {
     private var fused: FusedLocationProviderClient? = null
     private var callback: LocationCallback? = null
     private var startedAt = 0L
+
+    /** 알릴 장소가 하나라도 열린 뒤로 센 시작. 시작 15분 전 준비 시간은 50분에 넣지 않는다 */
+    private var liveSince = 0L
     private var lastNearAt = 0L
     private var lastFixAt = 0L
     private var nearGateMs = 0L
@@ -119,6 +124,7 @@ class ApproachService : Service() {
         finished = false
         val now = SystemClock.elapsedRealtime()
         startedAt = now
+        liveSince = now
         lastNearAt = now
         Store.log(this, "회사 가는 길을 보기 시작했어요")
         startLocation()
@@ -162,8 +168,11 @@ class ApproachService : Service() {
         if (ageMs > 10_000L) return
         val acc = if (loc.hasAccuracy()) loc.accuracy else 999f
         val t = SystemClock.elapsedRealtime()
-        val dists = s.gates.map { it to GatePlace.distance(loc.latitude, loc.longitude, it.lat, it.lng) }
-        dists.minByOrNull { it.second }?.let { (g, d) ->
+        val dists = Rules.watchGates(s)
+            .map { it to GatePlace.distance(loc.latitude, loc.longitude, it.lat, it.lng) }
+            .sortedBy { it.second }
+        val live = Rules.liveGates(s).map { it.id }.toSet()
+        dists.firstOrNull()?.let { (g, d) ->
             if (d <= NEAR_M) lastNearAt = t
             if (d < bestD) {
                 bestD = d
@@ -186,6 +195,8 @@ class ApproachService : Service() {
 
         val hits = mutableListOf<Pair<Gate, String>>()
         for ((g, d) in dists) {
+            // 시작 전이거나 끝난 장소는 지켜보기만 하고 알리지 않는다
+            if (g.id !in live) continue
             val r = g.radius(s.alertM).toFloat()
             val ok = when (g.kind) {
                 Kind.GATE -> d <= r && acc <= max(40f, r * 0.75f) && (approaching || d <= r / 2f)
@@ -196,7 +207,7 @@ class ApproachService : Service() {
             if (ok) hits += g to "${d.toInt()}m, 정확도 ${acc.toInt()}m"
         }
         // 타워 지점이 없을 때만: 게이트 250m 안에 6분째면 알린다 (예전 방식)
-        if (gate != null && s.gates.none { it.kind == Kind.TOWER } && nearGateMs >= NEAR_FALLBACK_MS) {
+        if (gate != null && gate.first.id in live && dists.none { it.first.kind == Kind.TOWER } && nearGateMs >= NEAR_FALLBACK_MS) {
             hits += gate.first to "게이트 250m 안에 6분째"
         }
         consider(hits)
@@ -208,33 +219,36 @@ class ApproachService : Service() {
         val s = Store.snap(this)
         if (!s.armed) return
         val done = Rules.stagesToday(s)
-        val (top, why) = hits.maxBy { it.first.kind.ordinal }
-        val k = top.kind
-        // 이미 지나온 단계면 다시 알리지 않는다 (점심에 공원 쪽으로 나가도 조용히)
-        if (k.ordinal <= (done.maxOfOrNull { it.ordinal } ?: -1)) return
-        // 실제로 들른 지점만 알린다. 밥을 안 먹고 타워로 바로 가는 날은 밥 단계를 조용히 건너뛴다
-        val next: Kind = k
-        if (next.indoor && next != Kind.GATE && done.isNotEmpty() && System.currentTimeMillis() - s.stageAt < GAP_MS) return
-        val spot = hits.firstOrNull { it.first.kind == next }?.first ?: s.gates.first { it.kind == next }
-        val reason = if (spot === top) why else "${top.kind.emoji} ${top.name} $why"
-        fire(next, spot, reason)
+        // 이미 지나온 단계면 다시 알리지 않는다 (점심에 공원 쪽으로 나가도 조용히). 실제로 들른 장소만 알린다.
+        // 밥을 안 먹고 타워로 바로 가는 날은 밥 단계를 조용히 건너뛴다
+        val spot = Plan.pick(hits.map { it.first }, done, Rules.spotsToday(s)) ?: return
+        val kind = spot.kind
+        if (kind.indoor && kind != Kind.GATE && done.isNotEmpty() && System.currentTimeMillis() - s.stageAt < GAP_MS) return
+        // 같은 단계의 장소가 겹쳐 있으면 한 번만 알린다
+        val same = hits.map { it.first }.filter { it.kind == kind }.map { it.id }.toSet()
+        fire(spot, hits.first { it.first.id == spot.id }.second, same)
     }
 
-    private fun fire(kind: Kind, spot: Gate, reason: String) {
+    private fun fire(spot: Gate, reason: String, same: Set<String> = setOf(spot.id)) {
         if (finished) return
         val s = Store.snap(this)
+        val kind = spot.kind
         val done = Rules.stagesToday(s)
-        val skipped = Kind.entries.filter { it.ordinal < kind.ordinal && it !in done && s.gates.any { g -> g.kind == it } }
-        Store.markStages(this, done + skipped + kind, System.currentTimeMillis())
-        if (skipped.isNotEmpty()) Store.log(this, "${skipped.joinToString(", ") { it.emoji + " " + it.label }} 단계는 지나쳐서 건너뛰었어요")
+        val round = Rules.round(s)
         val final = kind == Rules.finalKind(s)
-        val quiet = (Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && Rules.towerName(s) != null) || kind in s.muted
+        val watch = Rules.watchGates(s)
+        val skipped = Kind.entries.filter { it.ordinal < kind.ordinal && it !in done && watch.any { g -> g.kind == it } }
+        Store.markStages(this, round, done + skipped + kind, Rules.spotsToday(s) + same, System.currentTimeMillis())
+        if (skipped.isNotEmpty()) Store.log(this, "${skipped.joinToString(", ") { it.emoji + " " + it.label }} 단계는 지나쳐서 건너뛰었어요")
+        // '타워에서 붙일게요'로 조용히 하는 건 이번 차례에 타워나 게이트가 남아 있을 때만 (점심에 식당만 보는 차례는 알린다)
+        val later = Rules.finalKind(s)?.let { it.ordinal >= Kind.TOWER.ordinal } == true
+        val quiet = Rules.holdToday(s) && kind.ordinal < Kind.TOWER.ordinal && later
         Reminder.stage(this, kind, spot.name, reason, quiet = quiet, final = final)
         if (final) {
             finished = true
-            Store.setReminded(this, Rules.today())
+            Store.setReminded(this, round)
             stopAll(null)
-            // 오늘은 끝났으니 울타리를 지운다
+            // 이번 차례는 끝났으니 울타리를 지운다
             GatePlace.sync(this)
         }
     }
@@ -257,18 +271,21 @@ class ApproachService : Service() {
         val comp = WifiPrint.company(raw, s.wifiKey)
         if (comp.isNotEmpty()) lastNearAt = SystemClock.elapsedRealtime()
         val levels = WifiPrint.levels(WifiPrint.pick(raw, s.wifiKey))
+        val live = Rules.liveGates(s)
         val hits = mutableListOf<Pair<Gate, String>>()
         // 회사 와이파이가 둘 넘게 세게(-75dBm 위) 보이면 캠퍼스 건물 안이다. 어느 건물인지는 몰라서 입구 단계까지만 본다
         val strong = comp.maxOfOrNull { it.level } ?: -200
-        if (comp.size >= 2 && strong >= -75) {
-            s.gates.firstOrNull { it.kind == Kind.ENTRY }?.let { hits += it to "회사 와이파이 ${comp.size}개 (가장 센 것 ${strong}dBm)" }
+        // 어느 입구인지도 모르니, 입구 장소가 여럿이어도 한 번만 쓴다
+        if (comp.size >= 2 && strong >= -75 && Kind.ENTRY !in Rules.stagesToday(s)) {
+            live.firstOrNull { it.kind == Kind.ENTRY }?.let { hits += it to "회사 와이파이 ${comp.size}개 (가장 센 것 ${strong}dBm)" }
         }
         // 여러 지점이 맞으면 가장 닮은 한 곳만 (타워 입구에서 게이트로 잘못 잡지 않게)
         val best = s.gates.filter { it.wifi.isNotEmpty() }
             .map { g -> g to WifiPrint.match(g.wifi, levels) }
             .filter { it.second.ok }
             .maxByOrNull { it.second.score }
-        if (best != null) hits += best.first to "와이파이 닮음 ${best.second.pct}% (${best.second.seen}/${best.second.of})"
+        // 꺼 둔 곳이나 시간이 아닌 곳과 가장 닮았으면 거기 있는 것이니 다른 곳으로 잡지 않는다
+        if (best != null && live.any { it.id == best.first.id }) hits += best.first to "와이파이 닮음 ${best.second.pct}% (${best.second.seen}/${best.second.of})"
         consider(hits)
     }
 
@@ -277,11 +294,12 @@ class ApproachService : Service() {
             if (finished) return
             val t = SystemClock.elapsedRealtime()
             val s = Store.snap(this@ApproachService)
+            if (Rules.liveGates(s).isEmpty()) liveSince = t
             when {
                 !s.armed -> stopAll(null)
-                s.remindedDay == Rules.today() -> stopAll(null)
+                Rules.reminded(s) -> stopAll(null)
                 !Rules.inWindow(s) -> stopAll("알림 시간이 끝나 위치 보기를 껐어요")
-                t - startedAt > MAX_MS -> stopAll("50분이 지나 위치 보기를 껐어요 (가장 가까이: $bestText)")
+                t - liveSince > MAX_MS -> stopAll("50분이 지나 위치 보기를 껐어요 (가장 가까이: $bestText)")
                 t - startedAt > IDLE_MS && t - lastNearAt > IDLE_MS ->
                     stopAll("경로 근처가 아니라 위치 보기를 쉬어요 (가장 가까이: $bestText)")
                 else -> {
@@ -296,11 +314,11 @@ class ApproachService : Service() {
     private fun gateFallback(s: Snap) {
         val done = Rules.stagesToday(s)
         if (Kind.TOWER !in done || Kind.GATE in done) return
-        val gates = s.gates.filter { it.kind == Kind.GATE }
+        val gates = Rules.liveGates(s).filter { it.kind == Kind.GATE }
         if (gates.isEmpty()) return
         val wait = if (gates.any { it.wifi.isNotEmpty() }) GATE_AFTER_TOWER_WIFI_MS else GATE_AFTER_TOWER_MS
         if (System.currentTimeMillis() - s.stageAt >= wait) {
-            fire(Kind.GATE, gates.first(), "타워 알림 ${wait / 60_000L}분 뒤")
+            fire(gates.first(), "타워 알림 ${wait / 60_000L}분 뒤")
         }
     }
 

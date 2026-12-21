@@ -45,10 +45,10 @@ import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Live
 import com.personal.lenssticker.data.LiveKind
 import com.personal.lenssticker.data.LiveState
+import com.personal.lenssticker.data.Plan
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
-import com.personal.lenssticker.data.Window
 import com.personal.lenssticker.detect.PhotoScanner
 import com.personal.lenssticker.place.ApproachService
 import com.personal.lenssticker.place.GatePlace
@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
-    onSettings: () -> Unit,onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
+    onSettings: () -> Unit, onSpot: (String?) -> Unit, onGate: () -> Unit, onCheck: () -> Unit, onAbout: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val s by remember { Store.flow(app) }.collectAsState()
@@ -89,7 +89,7 @@ fun HomeScreen(
         VGap(16.dp)
         val watching by ApproachService.watching.collectAsState()
         LiveBanner(LiveState.of(ctx, s, watching), tick)
-        if (s.armed && Rules.isWeekday()) {
+        if (s.armed && Rules.activeToday(s)) {
             VGap(4.dp)
             val rest = Rules.restToday(s)
             LinkButton(if (rest) "😴 오늘은 쉬는 날이에요. 취소" else "😴 오늘은 쉬어요 (재택, 휴가)", color = Ink.TextSoft) {
@@ -123,7 +123,7 @@ fun HomeScreen(
             )
             VGap(12.dp)
         }
-        RouteCard(s, onGate)
+        RouteCard(s, onSpot, onGate, onSettings)
         VGap(12.dp)
         LogCard(s)
         VGap(24.dp)
@@ -191,13 +191,12 @@ private fun StatusCard(s: Snap, onCheck: () -> Unit) {
             Txt("${Rules.whenText(s.armedAt)} $how (${Rules.sidesText(s.front, s.back)})", Type.Soft)
             VGap(4.dp)
             val next = when {
-                s.gates.isEmpty() -> "회사 가는 길을 정하면 평일 아침 지점마다 진동으로 알려 드려요."
-                s.remindedDay == Rules.today() -> "오늘은 마지막 지점까지 알려 드렸어요."
-                s.window == Window.ALLDAY -> "평일에 회사 가는 길 지점마다 진동으로 알려 드려요."
-                else -> "평일 ${s.window.label} 사이, 회사 가는 길 지점마다 진동으로 알려 드려요."
+                s.gates.isEmpty() -> "회사 가는 길을 정하면 평일에 장소마다 진동으로 알려 드려요."
+                Rules.reminded(s) -> "이번에는 마지막 장소까지 알려 드렸어요."
+                else -> "${Plan.text(s.days, s.spans)} 사이, 회사 가는 길 장소마다 진동으로 알려 드려요."
             }
             Txt(next, Type.Soft)
-            val kinds = s.gates.map { it.kind }.distinct().sortedBy { it.ordinal }
+            val kinds = s.gates.filter { it.on }.map { it.kind }.distinct().sortedBy { it.ordinal }
             if (kinds.isNotEmpty()) {
                 val done = Rules.stagesToday(s)
                 VGap(8.dp)
@@ -270,18 +269,16 @@ private fun ReadyRow(ok: Boolean, title: String, why: String, action: String, on
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RouteCard(s: Snap, onGate: () -> Unit) {
+private fun RouteCard(s: Snap, onSpot: (String?) -> Unit, onGate: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     var inside by remember { mutableStateOf(false) }
     var me by remember { mutableStateOf<Location?>(null) }
     var meText by remember { mutableStateOf("") }
-    // 지우기는 두 번 눌러야 한다 (현장에서 기록한 와이파이까지 한 번에 사라지므로)
-    var delAsk by remember { mutableStateOf<Int?>(null) }
     CardBox {
         Txt("회사 가는 길", Type.Section)
         VGap(8.dp)
         if (s.gates.isEmpty()) {
-            Txt("아직 없어요. '경로 정하기'에서 한 번에 넣거나, 그 자리에 서서 하나씩 저장해요.", Type.Soft)
+            Txt("아직 없어요. 장소를 하나씩 더하거나, '경로 전체와 와이파이'에서 한 번에 넣어요.", Type.Soft)
         } else {
             RouteMap(s.gates, s.alertM, me, inside)
             VGap(12.dp)
@@ -318,32 +315,33 @@ private fun RouteCard(s: Snap, onGate: () -> Unit) {
                 Type.Meta,
             )
             VGap(8.dp)
-            s.gates.withIndex().sortedBy { it.value.kind.ordinal }.forEach { (i, g) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(g.kind.emoji, Type.Title)
+            Hairline()
+            VGap(4.dp)
+            s.gates.sortedBy { it.kind.ordinal }.forEach { g ->
+                Row(
+                    Modifier.fillMaxWidth().press { onSpot(g.id) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(g.kind.emoji, Type.Title, modifier = Modifier.dim(!g.on))
                     HGap(12.dp)
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).dim(!g.on)) {
                         Txt(g.name, Type.Label)
-                        val acc = if (g.accM > 0f) "정확도 ${g.accM.toInt()}m" else "좌표로 넣음"
-                        Txt("${g.kind.label}, 반경 ${g.radius(s.alertM)}m, $acc, 와이파이 ${g.wifi.size}개", Type.Meta)
+                        Txt(spotMeta(s, g), Type.Meta)
                     }
-                    LinkButton("지도") { openInMaps(ctx, g) }
-                    LinkButton(if (delAsk == i) "한 번 더" else "지우기", color = Ink.Danger) {
-                        if (delAsk != i) {
-                            delAsk = i
-                        } else {
-                            delAsk = null
-                            Store.removeGate(ctx, i)
-                            Sticker.rearm(ctx)
-                        }
-                    }
+                    HGap(8.dp)
+                    Txt(if (g.on) "고치기" else "꺼짐", Type.Meta, color = Ink.TextFaint)
                 }
             }
         }
+        VGap(12.dp)
+        PillButton("＋ 장소 더하기", Modifier.fillMaxWidth()) { onSpot(null) }
         VGap(8.dp)
-        PillButton(if (s.gates.isEmpty()) "경로 정하기" else "지점 더하기, 고치기", Modifier.fillMaxWidth(), onClick = onGate)
-        VGap(8.dp)
-        Txt("알림 시간, 알릴 거리, 단계별 알림은 ⚙️ 설정에서 바꿔요.", Type.Meta)
+        PillButton("경로 전체와 와이파이", Modifier.fillMaxWidth(), tone = Tone.GHOST, onClick = onGate)
+        VGap(4.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt("🕘 ${Plan.text(s.days, s.spans)}", Type.Meta, modifier = Modifier.weight(1f))
+            LinkButton("시간 바꾸기", onClick = onSettings)
+        }
     }
 }
 

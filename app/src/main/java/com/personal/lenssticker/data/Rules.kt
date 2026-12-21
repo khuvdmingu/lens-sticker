@@ -1,53 +1,56 @@
 package com.personal.lenssticker.data
 
 import java.text.SimpleDateFormat
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Date
 import java.util.Locale
 
-/** 언제 알리나. 주말(토, 일)은 늘 끈다. 주말에 뗀 것은 월요일 아침 알림 시간에 알린다 */
+/** 언제 알리나. 시간 계산은 [Plan] 이 하고 여기서는 지금 상태와 묶는다. 주말에 뗀 것은 다음 알림 요일에 알린다 */
 object Rules {
-    fun isWeekday(d: LocalDate = LocalDate.now()): Boolean =
-        d.dayOfWeek != DayOfWeek.SATURDAY && d.dayOfWeek != DayOfWeek.SUNDAY
-
-    fun inWindow(s: Snap, now: LocalDateTime = LocalDateTime.now()): Boolean =
-        isWeekday(now.toLocalDate()) && now.hour >= s.window.startH && now.hour < s.window.endH
+    /** 지금 지켜볼 장소가 있나 (시작 15분 전부터) */
+    fun inWindow(s: Snap, now: LocalDateTime = LocalDateTime.now()): Boolean = Plan.watch(s, now).isNotEmpty()
 
     fun today(): String = LocalDate.now().toString()
 
-    /** 지금 경로를 살펴야 하나: 뗌, 지점 있음, 평일 알림 시간, 오늘 마지막 단계 아직 안 울림 */
-    fun shouldWatch(s: Snap): Boolean =
-        s.armed && s.gates.isNotEmpty() && inWindow(s) && s.remindedDay != today() && !restToday(s)
+    /** 지금 차례 이름표 (오늘 날짜와 시간대) */
+    fun round(s: Snap): String = Plan.roundKey(s, LocalDateTime.now())
+
+    /** 이번 차례에 마지막 단계까지 알렸나 */
+    fun reminded(s: Snap): Boolean = s.remindedDay == round(s)
+
+    /** 오늘 알림이 있는 날인가 */
+    fun activeToday(s: Snap): Boolean = Plan.rounds(s, LocalDate.now()).isNotEmpty()
+
+    /** 지금 경로를 살펴야 하나: 뗌, 지켜볼 장소 있음, 이번 차례 마지막 단계 아직 안 울림, 쉬는 날 아님 */
+    fun shouldWatch(s: Snap): Boolean = s.armed && inWindow(s) && !reminded(s) && !restToday(s)
+
+    /** 지금 울타리를 걸 장소 */
+    fun watchGates(s: Snap): List<Gate> = Plan.watch(s, LocalDateTime.now())
+
+    /** 지금 알려도 되는 장소 */
+    fun liveGates(s: Snap): List<Gate> = Plan.live(s, LocalDateTime.now())
 
     /** 오늘은 쉬는 날로 했나 (재택, 휴가) */
     fun restToday(s: Snap): Boolean = s.restDay == today()
 
-    /** 오늘 알린(또는 지나친) 단계 */
-    fun stagesToday(s: Snap): Set<Kind> = if (s.stageDay == today()) s.stages else emptySet()
+    /** 이번 차례에 알린(또는 지나친) 단계 */
+    fun stagesToday(s: Snap): Set<Kind> = if (s.stageDay == round(s)) s.stages else emptySet()
+
+    /** 이번 차례에 알린 장소 */
+    fun spotsToday(s: Snap): Set<String> = if (s.stageDay == round(s)) s.stageSpots else emptySet()
 
     /** 오늘은 타워 전까지 조용히 하기로 했나 */
     fun holdToday(s: Snap): Boolean = s.holdDay == today()
 
-    /** 경로에서 마지막으로 알릴 단계 (보통 게이트). 이게 울리면 오늘은 끝 */
-    fun finalKind(s: Snap): Kind? = s.gates.maxByOrNull { it.kind.ordinal }?.kind
+    /** 이번 차례에서 마지막으로 알릴 단계 (보통 게이트). 이게 울리면 이번 차례는 끝 */
+    fun finalKind(s: Snap): Kind? = Plan.finalKind(s, LocalDateTime.now())
 
-    /** '타워에서 붙일게요' 단추에 쓸 타워 이름 */
-    fun towerName(s: Snap): String? = s.gates.firstOrNull { it.kind == Kind.TOWER }?.name
+    /** '타워에서 붙일게요' 단추에 쓸 타워 이름 (켜 둔 타워만) */
+    fun towerName(s: Snap): String? = s.gates.firstOrNull { it.kind == Kind.TOWER && it.on }?.name
 
-    /** 다음 알림 시간의 시작이나 끝 (그때 울타리를 켜거나 지운다) */
-    fun nextBoundary(s: Snap, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
-        for (i in 0..8) {
-            val d = now.toLocalDate().plusDays(i.toLong())
-            if (!isWeekday(d)) continue
-            val start = d.atTime(s.window.startH, 0)
-            val end = if (s.window.endH >= 24) d.plusDays(1).atStartOfDay() else d.atTime(s.window.endH, 0)
-            if (start.isAfter(now)) return start
-            if (end.isAfter(now)) return end
-        }
-        return now.plusDays(1)
-    }
+    /** 다음에 울타리를 켜거나 지울 때 */
+    fun nextBoundary(s: Snap, now: LocalDateTime = LocalDateTime.now()): LocalDateTime = Plan.nextBoundary(s, now)
 
     fun sidesText(front: Boolean, back: Boolean): String = when {
         front && !back -> "앞 카메라"

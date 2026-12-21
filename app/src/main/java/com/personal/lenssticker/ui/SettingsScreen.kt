@@ -29,15 +29,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.Kind
+import com.personal.lenssticker.data.Plan
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
+import com.personal.lenssticker.data.Span
 import com.personal.lenssticker.data.Store
-import com.personal.lenssticker.data.Window
 import com.personal.lenssticker.detect.PhotoScanner
 import com.personal.lenssticker.remind.Reminder
 import kotlinx.coroutines.launch
 
-/** 설정: 쉬는 날, 알림 시간과 거리, 단계별 알림, 다시 울림, 진동, 켜짐 표시, 사진 감지 점검, 준비 목록 */
+/** 설정: 쉬는 날, 알림 요일과 시간대, 거리, 장소별 알림, 다시 울림, 진동, 켜짐 표시, 사진 감지 점검, 준비 목록 */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
@@ -60,7 +61,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         VGap(12.dp)
         TimeCard(s)
         VGap(12.dp)
-        StageCard(s)
+        SpotsCard(s)
         VGap(12.dp)
         FeelCard(s)
         VGap(12.dp)
@@ -80,7 +81,7 @@ private fun RestCard(s: Snap) {
         Txt("😴 오늘은 쉬어요", Type.Title)
         VGap(4.dp)
         Txt(
-            if (rest) "오늘은 알리지 않고 위치도 보지 않아요. 내일 아침부터 다시 알려요." else "재택이나 휴가인 날 눌러요. 오늘 하루만 알림과 위치를 꺼요. 뗀 건 그대로 기억해요.",
+            if (rest) "오늘은 알리지 않고 위치도 보지 않아요. 내일부터 다시 알려요." else "재택이나 휴가인 날 눌러요. 오늘 하루만 알림과 위치를 꺼요. 뗀 건 그대로 기억해요.",
             Type.Soft,
         )
         VGap(12.dp)
@@ -92,23 +93,40 @@ private fun RestCard(s: Snap) {
     }
 }
 
+private val PRESETS = listOf(
+    "아침 5시에서 12시" to listOf(Span(300, 720)),
+    "아침 6시에서 10시" to listOf(Span(360, 600)),
+    "하루 종일" to listOf(Span(0, 1440)),
+)
+
+/** 전체 알림 요일과 시간대. 따로 정하지 않은 장소가 모두 따른다 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimeCard(s: Snap) {
     val ctx = LocalContext.current
+    fun put(spans: List<Span>) {
+        Store.setSpans(ctx, spans)
+        Sticker.rearm(ctx)
+    }
     CardBox {
-        Txt("알림 시간 (평일만)", Type.Section)
+        Txt("알림 요일", Type.Section)
         VGap(8.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Window.entries.forEach { w ->
-                Chip(w.label, s.window == w) {
-                    Store.setWindow(ctx, w)
-                    Sticker.rearm(ctx)
-                }
-            }
+        DayChips(s.days) {
+            Store.setDays(ctx, it)
+            Sticker.rearm(ctx)
         }
         VGap(8.dp)
-        Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 월요일 아침에 알려요.", Type.Meta)
+        Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 다음 알림 요일에 알려요.", Type.Meta)
+        VGap(16.dp)
+        Txt("알림 시간대", Type.Section)
+        VGap(4.dp)
+        SpanEditor(s.spans) { put(it) }
+        VGap(8.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PRESETS.forEach { (label, spans) -> Chip(label, s.spans == spans) { put(spans) } }
+        }
+        VGap(8.dp)
+        Txt("시간을 누르면 분까지 고를 수 있어요. 시간대가 떨어져 있으면(아침과 점심) 시간대마다 처음부터 다시 알려요.", Type.Meta)
         VGap(16.dp)
         Txt("게이트까지 남았을 때 알릴 거리", Type.Section)
         VGap(8.dp)
@@ -121,36 +139,49 @@ private fun TimeCard(s: Snap) {
             }
         }
         VGap(8.dp)
-        Txt("걸어서 60m는 1분쯤 전이에요. 건물 안이라 위치가 흐리면 타워 알림 2분 뒤에 게이트 알림을 보내요.", Type.Meta)
+        Txt(
+            if (s.gates.any { it.kind == Kind.GATE && it.radiusM > 0 }) {
+                "반경을 따로 정한 게이트는 그 반경을 써요. 홈에서 그 장소를 눌러 바꿔요."
+            } else {
+                "걸어서 60m는 1분쯤 전이에요. 건물 안이라 위치가 흐리면 타워 알림 2분 뒤에 게이트 알림을 보내요."
+            },
+            Type.Meta,
+        )
     }
 }
 
-/** 단계별 알림 켜고 끄기. 게이트는 늘 켜짐 */
+/** 장소마다 켜고 끄기. 켜진 게이트가 하나뿐이면 끌 수 없다 */
 @Composable
-private fun StageCard(s: Snap) {
+private fun SpotsCard(s: Snap) {
     val ctx = LocalContext.current
-    val kinds = s.gates.map { it.kind }.distinct().sortedBy { it.ordinal }.ifEmpty { Kind.entries.toList() }
     CardBox {
-        Txt("단계별 알림", Type.Section)
+        Txt("장소별 알림", Type.Section)
         VGap(4.dp)
-        Txt("끈 단계는 지나가도 울리지 않고 기록만 남겨요. 게이트는 끌 수 없어요.", Type.Meta)
+        Txt("끈 장소는 알리지도 살펴보지도 않아요. 요일, 시간대, 반경은 홈에서 장소를 눌러 하나씩 정해요.", Type.Meta)
         VGap(8.dp)
-        kinds.forEach { k ->
-            val name = s.gates.firstOrNull { it.kind == k }?.name ?: k.label
+        if (s.gates.isEmpty()) Txt("아직 장소가 없어요.", Type.Soft)
+        val gatesOn = s.gates.count { it.kind == Kind.GATE && it.on }
+        s.gates.sortedBy { it.kind.ordinal }.forEach { g ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Txt(k.emoji, Type.Title)
+                Txt(g.kind.emoji, Type.Title)
                 HGap(12.dp)
                 Column(Modifier.weight(1f)) {
-                    Txt(k.label, Type.Label)
-                    Txt(name, Type.Meta, maxLines = 1)
+                    Txt(g.name, Type.Label)
+                    Txt(Plan.ownText(s, g)?.let { "🕘 $it" } ?: "전체 설정대로", Type.Meta)
                 }
-                if (k == Kind.GATE) {
+                HGap(8.dp)
+                if (g.kind == Kind.GATE && g.on && gatesOn == 1) {
                     Txt("늘 켜짐", Type.Meta, color = Ink.TextFaint)
                 } else {
-                    val on = k !in s.muted
-                    Chip("켜짐", on) { Store.setMuted(ctx, k, false) }
+                    Chip("켜짐", g.on) {
+                        Store.setGateOn(ctx, g.id, true)
+                        Sticker.rearm(ctx)
+                    }
                     HGap(8.dp)
-                    Chip("꺼짐", !on) { Store.setMuted(ctx, k, true) }
+                    Chip("꺼짐", !g.on) {
+                        Store.setGateOn(ctx, g.id, false)
+                        Sticker.rearm(ctx)
+                    }
                 }
             }
         }

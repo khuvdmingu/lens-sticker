@@ -54,7 +54,7 @@ class ActionReceiver : BroadcastReceiver() {
                 val s = Store.snap(app)
                 val kind = Kind.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_KIND) } ?: Kind.GATE
                 val place = intent.getStringExtra(EXTRA_PLACE) ?: kind.label
-                if (s.armed && s.remindedDay == Rules.today()) {
+                if (s.armed && Rules.reminded(s)) {
                     Reminder.stage(app, kind, place, "${s.repeatMin}분 뒤", final = true, repeat = true)
                 }
             }

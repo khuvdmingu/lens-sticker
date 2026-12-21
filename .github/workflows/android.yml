@@ -51,10 +51,10 @@ jobs:
         run: |
           chmod +x gradlew
           if [ "$SIGNED" = "1" ]; then
-            ./gradlew assembleRelease --no-daemon --stacktrace
+            ./gradlew testReleaseUnitTest assembleRelease --no-daemon --stacktrace
             cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/lens-sticker.apk"
           else
-            ./gradlew assembleDebug --no-daemon --stacktrace
+            ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
             cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/lens-sticker.apk"
           fi
 

@@ -83,4 +83,8 @@ dependencies {
 
     // 게이트 지오펜스와 정밀 위치 (Play 서비스 위치, 앱에는 인터넷 권한 없음)
     implementation("com.google.android.gms:play-services-location:21.3.0")
+
+    // 시간 계산과 저장 꼴 시험 (Actions 에서만 돈다)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -20,10 +20,11 @@ import com.personal.lenssticker.ui.HomeScreen
 import com.personal.lenssticker.ui.Ink
 import com.personal.lenssticker.ui.StateWidget
 import com.personal.lenssticker.ui.SettingsScreen
+import com.personal.lenssticker.ui.SpotScreen
 import kotlinx.coroutines.launch
 
-/** 화면: 홈 → 경로 정하기, 덮임 확인, 앱 설명 */
-private enum class Route { HOME, GATE, CHECK, ABOUT, SETTINGS }
+/** 화면: 홈 → 장소 하나, 경로 전체, 덮임 확인, 앱 설명, 설정 */
+private enum class Route { HOME, SPOT, GATE, CHECK, ABOUT, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -32,6 +33,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val route = mutableStateOf(Route.HOME)
+
+    /** 고칠 장소. 비어 있으면 새로 더하기 */
+    private var spotId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -47,10 +51,15 @@ class MainActivity : ComponentActivity() {
             when (r) {
                 Route.HOME -> HomeScreen(
                     onSettings = { route.value = Route.SETTINGS },
+                    onSpot = { id ->
+                        spotId = id
+                        route.value = Route.SPOT
+                    },
                     onGate = { route.value = Route.GATE },
                     onCheck = { route.value = Route.CHECK },
                     onAbout = { route.value = Route.ABOUT },
                 )
+                Route.SPOT -> SpotScreen(spotId, onBack = { route.value = Route.HOME })
                 Route.GATE -> GateScreen(onBack = { route.value = Route.HOME })
                 Route.CHECK -> CheckScreen(onBack = { route.value = Route.HOME })
                 Route.ABOUT -> AboutScreen(onBack = { route.value = Route.HOME })

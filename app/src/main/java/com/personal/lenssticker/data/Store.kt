@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 
 /** 와이파이 하나 (접속하지 않고 보이는 것만 적는다) */
 data class Ap(val bssid: String, val rssi: Int)
@@ -43,7 +44,19 @@ data class Gate(
     val kind: Kind = Kind.GATE,
     /** 알리는 반경(m). 0 이면 종류의 기본값 (게이트는 알릴 거리) */
     val radiusM: Int = 0,
+    /** 이 장소를 볼까. 끄면 울타리도 걸지 않는다 */
+    val on: Boolean = true,
+    /** 이 장소만의 요일. 비어 있으면 전체 설정을 따른다 */
+    val days: Set<DayOfWeek> = emptySet(),
+    /** 이 장소만의 시간대. 비어 있으면 전체 설정을 따른다 */
+    val spans: List<Span> = emptyList(),
 ) {
+    /** 같은 종류에 같은 이름은 하나만 둔다 */
+    val id: String get() = "${kind.name}/$name"
+
+    /** 지우거나 통째로 바꾸면 아까운 곳: 현장 와이파이 기록이나 따로 정한 설정이 있다 */
+    val precious: Boolean get() = wifi.isNotEmpty() || !on || days.isNotEmpty() || spans.isNotEmpty()
+
     fun radius(alertM: Int): Int = when {
         radiusM > 0 -> radiusM
         kind == Kind.GATE -> alertM
@@ -52,13 +65,6 @@ data class Gate(
 }
 
 data class LogLine(val at: Long, val text: String)
-
-/** 알림 시간. 주말은 늘 끈다 */
-enum class Window(val label: String, val startH: Int, val endH: Int) {
-    MORNING("아침 5시에서 12시", 5, 12),
-    EARLY("아침 6시에서 10시", 6, 10),
-    ALLDAY("하루 종일", 0, 24),
-}
 
 /** 지금 상태 한 장 */
 data class Snap(
@@ -71,20 +77,24 @@ data class Snap(
     val clearedWhy: String = "",
     val gates: List<Gate> = emptyList(),
     val alertM: Int = 60,
-    val window: Window = Window.MORNING,
+    /** 알리는 요일 (월요일에서 금요일 가운데) */
+    val days: Set<DayOfWeek> = Plan.WORKDAYS.toSet(),
+    /** 알리는 시간대 */
+    val spans: List<Span> = listOf(Span(300, 720)),
+    /** 마지막 단계까지 알린 차례 ([Plan.roundKey]) */
     val remindedDay: String = "",
     val log: List<LogLine> = emptyList(),
-    /** 오늘 알린(또는 지나친) 단계. [stageDay] 가 오늘일 때만 뜻이 있다 */
+    /** 이번 차례에 알린(또는 지나친) 단계. [stageDay] 가 지금 차례([Plan.roundKey])일 때만 뜻이 있다 */
     val stageDay: String = "",
     val stages: Set<Kind> = emptySet(),
+    /** 이번 차례에 알린 장소들 ([Gate.id]) */
+    val stageSpots: Set<String> = emptySet(),
     /** 마지막 단계를 알린 때 (벽시계 ms) */
     val stageAt: Long = 0L,
     /** 이 날은 타워 전까지 조용히 ('타워에서 붙일게요') */
     val holdDay: String = "",
     /** 회사 와이파이 이름에 들어가는 말. 폰 안에만 둔다 (코드와 저장소에 넣지 않음) */
     val wifiKey: String = "",
-    /** 알림을 끈 단계 (게이트는 끌 수 없다). 지나가면 기록만 남긴다 */
-    val muted: Set<Kind> = emptySet(),
     /** 마지막 단계 뒤 다시 울림 (분). 0 이면 안 울림 */
     val repeatMin: Int = 3,
     /** 진동을 두 번 이어서 세게 */
@@ -110,7 +120,10 @@ object Store {
     private const val K_CLEARED_WHY = "cleared_why"
     private const val K_GATES = "gates"
     private const val K_ALERT = "alert_m"
+    /** 옛 설정 (12-21 전): 시간 셋 중 하나. 새 값이 없을 때만 읽는다 */
     private const val K_WINDOW = "window"
+    private const val K_DAYS = "days"
+    private const val K_SPANS = "spans"
     private const val K_REMINDED = "reminded_day"
     private const val K_LOG = "log"
     private const val K_MEDIA = "media_cursor"
@@ -118,17 +131,20 @@ object Store {
     private const val K_FENCE_SIG = "fence_sig"
     private const val K_STAGE_DAY = "stage_day"
     private const val K_STAGES = "stages"
+    private const val K_STAGE_SPOTS = "stage_spots"
     private const val K_STAGE_AT = "stage_at"
     private const val K_HOLD = "hold_day"
     private const val K_WIFI_KEY = "wifi_key"
     private const val K_DEFAULT_VER = "default_ver"
+    /** 옛 설정 (12-21 전): 끈 단계. 이제 장소마다 켜고 끈다 */
     private const val K_MUTED = "muted"
+    private const val K_ROUTE_EDITED = "route_edited"
     private const val K_REPEAT = "repeat_min"
     private const val K_STRONG = "strong_vibe"
     private const val K_LIVE_NOTE = "live_note"
     private const val K_REST = "rest_day"
     private const val LOG_MAX = 80
-    const val GATE_MAX = 10
+    const val GATE_MAX = 20
 
     private var cached: MutableStateFlow<Snap>? = null
 
@@ -160,22 +176,33 @@ object Store {
         armedWhy = p.getString(K_ARMED_WHY, "") ?: "",
         clearedAt = p.getLong(K_CLEARED_AT, 0L),
         clearedWhy = p.getString(K_CLEARED_WHY, "") ?: "",
-        gates = decodeGates(p.getString(K_GATES, null)),
+        gates = decodeGates(p.getString(K_GATES, null), kindsOf(p.getString(K_MUTED, "")) - Kind.GATE),
         alertM = p.getInt(K_ALERT, 60),
-        window = Window.entries.firstOrNull { it.name == p.getString(K_WINDOW, null) } ?: Window.MORNING,
+        days = Plan.decodeDays(p.getString(K_DAYS, "") ?: "").ifEmpty { Plan.WORKDAYS.toSet() },
+        spans = Plan.decodeSpans(p.getString(K_SPANS, "") ?: "").ifEmpty { oldWindow(p.getString(K_WINDOW, null)) },
         remindedDay = p.getString(K_REMINDED, "") ?: "",
         log = decodeLog(p.getString(K_LOG, null)),
         stageDay = p.getString(K_STAGE_DAY, "") ?: "",
-        stages = (p.getString(K_STAGES, "") ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet(),
+        stages = kindsOf(p.getString(K_STAGES, "")),
+        stageSpots = (p.getString(K_STAGE_SPOTS, "") ?: "").split('\n').filter { it.isNotEmpty() }.toSet(),
         stageAt = p.getLong(K_STAGE_AT, 0L),
         holdDay = p.getString(K_HOLD, "") ?: "",
         wifiKey = p.getString(K_WIFI_KEY, "") ?: "",
-        muted = (p.getString(K_MUTED, "") ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet() - Kind.GATE,
         repeatMin = p.getInt(K_REPEAT, 3),
         strongVibe = p.getBoolean(K_STRONG, false),
         liveNote = p.getBoolean(K_LIVE_NOTE, true),
         restDay = p.getString(K_REST, "") ?: "",
     )
+
+    private fun kindsOf(s: String?): Set<Kind> =
+        (s ?: "").split(',').mapNotNull { n -> Kind.entries.firstOrNull { it.name == n } }.toSet()
+
+    /** 옛 알림 시간 셋을 시간대로 */
+    internal fun oldWindow(name: String?): List<Span> = when (name) {
+        "EARLY" -> listOf(Span(360, 600))
+        "ALLDAY" -> listOf(Span(0, 1440))
+        else -> listOf(Span(300, 720))
+    }
 
     // ---- 붙음, 뗌 ----
 
@@ -217,25 +244,20 @@ object Store {
         if (was) log(ctx, "붙음으로 바꿨어요 ($why)")
     }
 
-    fun setReminded(ctx: Context, day: String) = prefs(ctx).edit().putString(K_REMINDED, day).apply()
+    /** [round] 는 [Rules.round] */
+    fun setReminded(ctx: Context, round: String) = prefs(ctx).edit().putString(K_REMINDED, round).apply()
 
-    /** 오늘 알린 단계를 적는다 (지나친 앞 단계도 같이) */
-    fun markStages(ctx: Context, kinds: Set<Kind>, at: Long) {
+    /** 이번 차례에 알린 단계와 장소를 적는다 (지나친 앞 단계도 같이) */
+    fun markStages(ctx: Context, round: String, kinds: Set<Kind>, spots: Set<String>, at: Long) {
         prefs(ctx).edit()
-            .putString(K_STAGE_DAY, Rules.today())
+            .putString(K_STAGE_DAY, round)
             .putString(K_STAGES, kinds.joinToString(",") { it.name })
+            .putString(K_STAGE_SPOTS, spots.joinToString("\n"))
             .putLong(K_STAGE_AT, at)
             .apply()
     }
 
     fun setHold(ctx: Context, day: String) = prefs(ctx).edit().putString(K_HOLD, day).apply()
-
-    fun setMuted(ctx: Context, kind: Kind, mute: Boolean) {
-        if (kind == Kind.GATE) return
-        val now = snap(ctx).muted
-        val next = if (mute) now + kind else now - kind
-        prefs(ctx).edit().putString(K_MUTED, next.joinToString(",") { it.name }).apply()
-    }
 
     fun setRepeat(ctx: Context, min: Int) = prefs(ctx).edit().putInt(K_REPEAT, min).apply()
 
@@ -257,21 +279,30 @@ object Store {
 
     // ---- 경로 지점 ----
 
-    /** 지점을 저장한다. 같은 종류에 같은 이름이 있으면 그 자리를 새것으로 바꾼다 (반경은 그대로) */
+    /** 장소를 저장한다. [oldId] 가 있으면 그 자리를 고치고, 없으면 더한다. 자리가 없으면 false */
     @Synchronized
-    fun addGate(ctx: Context, g: Gate) {
-        val old = snap(ctx).gates
-        val i = old.indexOfFirst { it.kind == g.kind && it.name == g.name }
-        val list = if (i >= 0) {
-            old.toMutableList().also { it[i] = g.copy(radiusM = if (g.radiusM > 0) g.radiusM else old[i].radiusM) }
-        } else {
-            (old + g).takeLast(GATE_MAX)
-        }
-        prefs(ctx).edit().putString(K_GATES, encodeGates(list)).apply()
-        val acc = if (g.accM > 0f) "정확도 약 ${g.accM.toInt()}m" else "좌표 붙여넣기"
-        val how = if (i >= 0) "새로 고쳤어요" else "저장했어요"
-        log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} $how ($acc, 와이파이 ${g.wifi.size}개)")
+    fun saveGate(ctx: Context, oldId: String?, g: Gate): Boolean {
+        val list = snap(ctx).gates.toMutableList()
+        val i = list.indexOfFirst { it.id == (oldId ?: g.id) }
+        if (i < 0 && list.size >= GATE_MAX) return false
+        if (i >= 0) list[i] = g else list += g
+        prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
+        val how = if (i >= 0) "고쳤어요" else "더했어요"
+        log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} $how (${if (g.on) "켜짐" else "꺼짐"}, 와이파이 ${g.wifi.size}개)")
+        return true
     }
+
+    /** 장소 하나를 켜거나 끈다 */
+    @Synchronized
+    fun setGateOn(ctx: Context, id: String, on: Boolean) {
+        val list = snap(ctx).gates.map { if (it.id == id) it.copy(on = on) else it }
+        prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
+    }
+
+    /** 경로를 직접 고쳤나. 고쳤으면 기본 경로 판이 올라도 덮어쓰지 않는다 */
+    fun routeEdited(ctx: Context): Boolean = prefs(ctx).getBoolean(K_ROUTE_EDITED, false)
+
+    fun setRouteEdited(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(K_ROUTE_EDITED, on).apply()
 
     /** 경로를 통째로 바꾼다 (한 번에 붙여넣기) */
     @Synchronized
@@ -281,17 +312,26 @@ object Store {
     }
 
     @Synchronized
-    fun removeGate(ctx: Context, index: Int) {
+    fun removeGate(ctx: Context, id: String) {
         val list = snap(ctx).gates.toMutableList()
-        if (index !in list.indices) return
-        val g = list.removeAt(index)
-        prefs(ctx).edit().putString(K_GATES, encodeGates(list)).apply()
+        val g = list.firstOrNull { it.id == id } ?: return
+        list.remove(g)
+        prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
         log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} 지웠어요")
     }
 
     fun setAlert(ctx: Context, m: Int) = prefs(ctx).edit().putInt(K_ALERT, m).apply()
 
-    fun setWindow(ctx: Context, w: Window) = prefs(ctx).edit().putString(K_WINDOW, w.name).apply()
+    /** 요일은 적어도 하나 남긴다 */
+    fun setDays(ctx: Context, days: Set<DayOfWeek>) {
+        if (days.isNotEmpty()) prefs(ctx).edit().putString(K_DAYS, Plan.encodeDays(days)).apply()
+    }
+
+    /** 시간대는 적어도 하나 남긴다 */
+    fun setSpans(ctx: Context, spans: List<Span>) {
+        val ok = spans.filter { it.ok }.sortedBy { it.from }
+        if (ok.isNotEmpty()) prefs(ctx).edit().putString(K_SPANS, Plan.encodeSpans(ok)).apply()
+    }
 
     // ---- 사진 커서, 울타리 표시 (화면에 안 보이는 값) ----
 
@@ -334,7 +374,7 @@ object Store {
         }
     }.getOrDefault(emptyList())
 
-    private fun encodeGates(list: List<Gate>): String {
+    internal fun encodeGates(list: List<Gate>): String {
         val arr = JSONArray()
         list.forEach { g ->
             arr.put(
@@ -346,16 +386,21 @@ object Store {
                     .put("t", g.savedAt)
                     .put("k", g.kind.name)
                     .put("r", g.radiusM)
+                    .put("on", g.on)
+                    .put("d", Plan.encodeDays(g.days))
+                    .put("s", Plan.encodeSpans(g.spans))
                     .put("w", g.wifi.joinToString(";") { "${it.bssid}|${it.rssi}" }),
             )
         }
         return arr.toString()
     }
 
-    private fun decodeGates(s: String?): List<Gate> = runCatching {
+    /** [oldMuted] 는 옛 설정에서 꺼 둔 단계. '켜짐'이 안 적힌 옛 지점에만 쓴다 */
+    internal fun decodeGates(s: String?, oldMuted: Set<Kind> = emptySet()): List<Gate> = runCatching {
         val arr = JSONArray(s ?: "[]")
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
+            val kind = Kind.entries.firstOrNull { it.name == o.optString("k", "") } ?: Kind.GATE
             Gate(
                 name = o.optString("n", "게이트"),
                 lat = o.getDouble("la"),
@@ -363,8 +408,11 @@ object Store {
                 accM = o.optDouble("a", 0.0).toFloat(),
                 wifi = decodeAps(o.optString("w", "")),
                 savedAt = o.optLong("t", 0L),
-                kind = Kind.entries.firstOrNull { it.name == o.optString("k", "") } ?: Kind.GATE,
+                kind = kind,
                 radiusM = o.optInt("r", 0),
+                on = o.optBoolean("on", kind !in oldMuted),
+                days = Plan.decodeDays(o.optString("d", "")),
+                spans = Plan.decodeSpans(o.optString("s", "")),
             )
         }
     }.getOrDefault(emptyList())
