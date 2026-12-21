@@ -132,6 +132,7 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
         hasFine = GatePlace.hasFine(app)
     }
     val rec = remember { Recorder(app) }
+    val tally = remember { WifiTally() }
     var recording by remember { mutableStateOf(false) }
     var elapsed by remember { mutableIntStateOf(0) }
     // 건물 안은 와이파이를 넉넉히 모으려고 45초, 바깥은 30초. 모으기 시작할 때 정한다
@@ -139,6 +140,7 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
     DisposableEffect(Unit) { onDispose { rec.stop() } }
     if (recording) {
         LaunchedEffect(Unit) {
+            tally.reset()
             rec.start()
             val scans = mutableListOf<List<Ap>>()
             val t0 = SystemClock.elapsedRealtime()
@@ -151,7 +153,10 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
                     nextScan += 12
                 }
                 if (elapsed >= nextRead) {
-                    scans += WifiPrint.fromScan(WifiPrint.pick(WifiPrint.results(app, 15_000L), s.wifiKey))
+                    val got = WifiPrint.results(app, 15_000L)
+                    tally.take(got, s.wifiKey)
+                    scans += WifiPrint.fromScan(WifiPrint.pick(got, s.wifiKey))
+                    tally.kept = WifiPrint.merge(scans).size
                     nextRead += 12
                 }
                 delay(1_000L)
@@ -236,14 +241,11 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
             }
             VGap(8.dp)
             if (recording) {
-                val now = rec.fixes.lastOrNull()?.let { "지금 정확도 ${it.acc.toInt()}m" } ?: "위치를 기다리는 중"
-                Txt("${rec.fixes.size}개 모았어요. $now", Type.Soft)
-                VGap(12.dp)
-                Bar(elapsed / total.toFloat(), Ink.Primary)
+                Txt("📍 이 자리의 정보를 모으는 중이에요", Type.Label)
                 VGap(8.dp)
-                Txt("가만히 들고 있어 주세요.", Type.Meta)
+                CollectPanel(rec, tally, elapsed, total, s.wifiKey)
             } else {
-                Txt("그 자리에 서서 누르면 ${if (kind.indoor) 45 else 30}초 동안 위치와 와이파이를 모아 평균 내요. 건물 안은 이렇게 해야 정확해요.", Type.Soft)
+                Txt("그 자리에 서서 누르면 ${if (kind.indoor) 45 else 30}초 동안 GPS 위치와 주변 와이파이를 모아 평균 내요. 모으는 동안 무엇을 받는지 보여 줘요.", Type.Soft)
                 VGap(12.dp)
                 PillButton(if (hasFine) "📍 지금 이 자리로 기록하기" else "📍 정확한 위치 허용하기", Modifier.fillMaxWidth()) {
                     if (hasFine) {

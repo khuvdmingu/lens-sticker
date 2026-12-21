@@ -11,8 +11,11 @@ import android.util.Size
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import com.personal.lenssticker.check.LumaGrid
+import com.personal.lenssticker.data.DarkPhoto
 import com.personal.lenssticker.data.Rules
+import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.data.Sun
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WindowAlarm
 import com.personal.lenssticker.remind.Reminder
@@ -29,7 +32,8 @@ import kotlin.math.max
 /**
  * 마지막으로 본 뒤 새로 들어온 사진과 영상을 훑어, 카메라로 방금 찍은 것이 있으면 뗌으로 바꾼다.
  * 카메라 앱이 저장한 것만 센다. 저장한 앱을 모르면 카메라 폴더(DCIM/Camera)에 있는 것만. 기종은 가리지 않는다 (12-20 결정).
- * 거르는 것: 다운로드, 스크린샷과 화면 녹화, 메신저나 갤러리가 저장한 것, 30분보다 오래된 사진, 까만 사진.
+ * 거르는 것: 다운로드, 스크린샷과 화면 녹화, 메신저나 갤러리가 저장한 것, 30분보다 오래된 사진.
+ * 까만 사진은 설정([DarkPhoto])대로: 밤이면 뗌, 아니면 알림으로 묻기가 기본.
  */
 object PhotoScanner {
     private val mutex = Mutex()
@@ -42,8 +46,11 @@ object PhotoScanner {
 
     private data class Found(val at: Long, val side: Side, val what: String)
 
-    /** 판정 하나. [found] 가 있으면 뗌, 없으면 [why] 가 넘긴 까닭. [log] 는 기록에 남길 문장 */
-    private class Verdict(val found: Found?, val why: String, val log: String? = null)
+    /**
+     * 판정 하나. [found] 가 있으면 뗌, 없으면 [why] 가 넘긴 까닭. [log] 는 기록에 남길 문장.
+     * [ask] 가 있으면 까만 사진이라 알림으로 물어볼 것
+     */
+    private class Verdict(val found: Found?, val why: String, val log: String? = null, val ask: Found? = null)
 
     /** 사진, 동영상 접근: 모두 허용, 선택한 것만, 없음 */
     enum class Access(val text: String) {
@@ -82,26 +89,37 @@ object PhotoScanner {
         val needLook = !(s.armed && s.front && s.back)
         var maxAdded = cursor0
         val found = mutableListOf<Found>()
+        val asks = mutableListOf<Found>()
 
         if (canReadImages(ctx)) {
             maxAdded = max(maxAdded, query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
                 if (needLook && nowSec - added < 2 * 3600) {
-                    val v = judgeImage(ctx, id, added, taken, path, owner)
+                    val v = judgeImage(ctx, s, id, added, taken, path, owner)
                     v.log?.let { Store.log(ctx, it) }
                     v.found?.let(found::add)
+                    v.ask?.let(asks::add)
                 }
             })
         }
         if (canReadVideos(ctx)) {
             maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
                 if (needLook) {
-                    val v = judgeVideo(ctx, id, added, taken, path, owner)
+                    val v = judgeVideo(ctx, s, id, added, taken, path, owner)
                     v.log?.let { Store.log(ctx, it) }
                     v.found?.let(found::add)
+                    v.ask?.let(asks::add)
                 }
             })
         }
         if (maxAdded != cursor0) Store.setMediaCursor(ctx, maxAdded)
+        if (found.isEmpty() && asks.isNotEmpty()) {
+            // 다른 사진으로 이미 뗌이 되면 물을 필요가 없다. 물을 때는 까만 것들을 한 알림으로
+            val first = asks.minBy { it.at }
+            val front = asks.any { it.side != Side.BACK }
+            val back = asks.any { it.side != Side.FRONT }
+            Store.log(ctx, "🌑 까만 ${first.what}${Rules.iGa(first.what)} 들어와서 뗐는지 알림으로 물어봤어요")
+            Reminder.darkAsk(ctx, first.what, first.at, front, back)
+        }
         if (found.isEmpty()) return
 
         val front = found.any { it.side != Side.BACK }
@@ -126,14 +144,20 @@ object PhotoScanner {
      */
     suspend fun diagnose(ctx: Context, n: Int = 6): List<String> = withContext(Dispatchers.IO) {
         val app = ctx.applicationContext
+        val s = Store.snap(app)
         val out = mutableListOf<String>()
         out += "사진, 동영상 접근: ${access(app).text}"
+        out += "까만 사진: ${s.dark.emoji} ${s.dark.label}"
         if (!canReadImages(app) && !canReadVideos(app)) return@withContext out
         val rows = mutableListOf<Pair<Long, String>>()
         fun collect(uri: Uri, video: Boolean) {
             latest(app, uri, n) { id, added, taken, path, owner ->
-                val v = if (video) judgeVideo(app, id, added, taken, path, owner) else judgeImage(app, id, added, taken, path, owner)
-                val mark = if (v.found != null) "✅" else "⏭"
+                val v = if (video) judgeVideo(app, s, id, added, taken, path, owner) else judgeImage(app, s, id, added, taken, path, owner)
+                val mark = when {
+                    v.found != null -> "✅"
+                    v.ask != null -> "🔔"
+                    else -> "⏭"
+                }
                 val kind = if (video) "영상" else "사진"
                 rows += added to "$mark ${Rules.shortText(added * 1000)} $kind, ${path.ifBlank { "폴더 모름" }}: ${v.why}"
             }
@@ -242,28 +266,38 @@ object PhotoScanner {
         else -> "카메라로 찍은 게 아님 (저장한 앱 ${owner ?: "모름"})"
     }
 
-    private fun judgeImage(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
+    private fun judgeImage(ctx: Context, s: Snap, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
         notCamera(path, owner)?.let { return Verdict(null, it) }
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
         val exif = runCatching { ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
         val at = exifTime(exif) ?: taken.takeIf { it > 0 } ?: (added * 1000)
         if (abs(System.currentTimeMillis() - at) > RECENT_MS) return Verdict(null, "찍은 지 30분이 지났어요")
-        if (isDark(ctx, uri)) {
-            return Verdict(null, "까만 사진 (스티커를 붙인 채 찍힌 것 같아요)", "까만 사진은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
-        }
-        return Verdict(Found(at, CameraSides.guess(ctx, exif), "사진"), "카메라 사진이라 뗌으로 봐요")
+        val f = Found(at, CameraSides.guess(ctx, exif), "사진")
+        if (isDark(ctx, uri)) return dark(s, f)
+        return Verdict(f, "카메라 사진이라 뗌으로 봐요")
     }
 
-    private fun judgeVideo(ctx: Context, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
+    private fun judgeVideo(ctx: Context, s: Snap, id: Long, added: Long, taken: Long, path: String, owner: String?): Verdict {
         notCamera(path, owner)?.let { return Verdict(null, it) }
         val at = taken.takeIf { it > 0 } ?: (added * 1000)
         if (abs(System.currentTimeMillis() - at) > RECENT_VIDEO_MS) return Verdict(null, "찍은 지 3시간이 지났어요")
         val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-        if (isDark(ctx, uri)) {
-            return Verdict(null, "까만 영상 (스티커를 붙인 채 찍힌 것 같아요)", "까만 영상은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
-        }
         // 영상은 EXIF 가 없어 앞뒤를 모른다 → 둘 다
-        return Verdict(Found(at, Side.UNKNOWN, "영상"), "카메라 영상이라 뗌으로 봐요")
+        val f = Found(at, Side.UNKNOWN, "영상")
+        if (isDark(ctx, uri)) return dark(s, f)
+        return Verdict(f, "카메라 영상이라 뗌으로 봐요")
+    }
+
+    /** 까만 사진과 영상: 설정과 찍은 때(해 지고 뜨는 때)에 따라 뗌, 묻기, 넘기기 */
+    private fun dark(s: Snap, f: Found): Verdict {
+        val w = f.what
+        val night = Sun.place(s).let { (lat, lng) -> Sun.isNight(f.at, lat, lng) }
+        return when {
+            s.dark == DarkPhoto.COUNT -> Verdict(f.copy(what = "까만 $w"), "까만 ${w}이지만 늘 뗀 걸로 봐요")
+            s.dark == DarkPhoto.NIGHT && night -> Verdict(f.copy(what = "밤에 찍은 $w"), "해 진 뒤 찍은 까만 ${w}이라 뗀 걸로 봐요")
+            s.dark == DarkPhoto.SKIP -> Verdict(null, "까만 $w (스티커를 붙인 채 찍힌 것 같아요)", "까만 ${w}은 넘겼어요 (스티커를 붙인 채 찍힌 것 같아요)")
+            else -> Verdict(null, "까만 ${w}이라 뗐는지 알림으로 물어봐요", ask = f)
+        }
     }
 
     /** 96px 썸네일이 아주 어둡고 결이 없으면 까만 사진 */

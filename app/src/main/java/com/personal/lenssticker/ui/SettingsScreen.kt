@@ -20,25 +20,46 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.personal.lenssticker.Sticker
+import com.personal.lenssticker.data.DarkPhoto
 import com.personal.lenssticker.data.Kind
 import com.personal.lenssticker.data.Plan
 import com.personal.lenssticker.data.Rules
 import com.personal.lenssticker.data.Snap
 import com.personal.lenssticker.data.Span
 import com.personal.lenssticker.data.Store
+import com.personal.lenssticker.data.Sun
 import com.personal.lenssticker.detect.PhotoScanner
 import com.personal.lenssticker.remind.Reminder
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
-/** 설정: 쉬는 날, 알림 요일과 시간대, 거리, 장소별 알림, 다시 울림, 진동, 켜짐 표시, 사진 감지 점검, 준비 목록 */
+/** 설정 묶음. 맨 위 칩을 누르면 그 묶음으로 내려간다 */
+private enum class Group(val emoji: String, val chip: String, val title: String) {
+    WHEN("⏰", "시간", "언제 알릴까요"),
+    WHERE("📍", "장소", "어디서 알릴까요"),
+    HOW("📳", "진동", "어떻게 알릴까요"),
+    PHOTO("📸", "사진", "사진으로 뗀 걸 알기"),
+    READY("🔐", "권한", "권한과 배터리"),
+}
+
+/**
+ * 설정: 쉬는 날, 그리고 다섯 묶음 (언제, 어디서, 어떻게, 사진, 권한).
+ * 길어서 맨 위에 묶음 칩을 두고 누르면 그 자리로 내려간다
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
@@ -47,28 +68,88 @@ fun SettingsScreen(onBack: () -> Unit) {
     val s by remember { Store.flow(app) }.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val tops = remember { mutableStateMapOf<Group, Int>() }
+    @Composable
+    fun Head(g: Group) {
+        VGap(20.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { tops[g] = it.positionInParent().y.toInt() }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Txt(g.emoji, Type.Title)
+            HGap(8.dp)
+            Txt(g.title, Type.Title)
+        }
+        VGap(8.dp)
+    }
     Column(
         Modifier
             .fillMaxSize()
             .background(Ink.Bg)
             .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         TopBar("설정", onBack)
         VGap(8.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Group.entries.forEach { g ->
+                Chip("${g.emoji} ${g.chip}", false) {
+                    tops[g]?.let { y -> scope.launch { scroll.animateScrollTo(y) } }
+                }
+            }
+        }
+        VGap(12.dp)
         RestCard(s)
-        VGap(12.dp)
+        Head(Group.WHEN)
         TimeCard(s)
-        VGap(12.dp)
+        Head(Group.WHERE)
         SpotsCard(s)
-        VGap(12.dp)
+        Head(Group.HOW)
         FeelCard(s)
+        Head(Group.PHOTO)
+        DarkCard(s)
         VGap(12.dp)
         PhotoCard(tick)
-        VGap(12.dp)
+        Head(Group.READY)
         ReadyListCard(tick)
         VGap(24.dp)
+    }
+}
+
+/** 🌑 까만 사진: 스티커를 붙인 채 찍힌 것인지, 밤에 찍은 것인지 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DarkCard(s: Snap) {
+    val ctx = LocalContext.current
+    CardBox {
+        Txt("🌑 까만 사진", Type.Title)
+        VGap(4.dp)
+        Txt("스티커를 붙인 채 찍으면 사진이 까매요. 그런데 밤에 찍어도 까말 수 있어요. 까만 사진을 어떻게 볼지 골라요.", Type.Soft)
+        VGap(12.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DarkPhoto.entries.forEach { d -> Chip("${d.emoji} ${d.label}", s.dark == d) { Store.setDark(ctx, d) } }
+        }
+        VGap(8.dp)
+        Txt(s.dark.hint, Type.Meta, color = Ink.Text)
+        if (s.dark == DarkPhoto.NIGHT) {
+            val (lat, lng) = Sun.place(s)
+            val zone = ZoneId.systemDefault()
+            val day = remember(lat, lng) { Sun.day(LocalDate.now(zone), lat, lng) }
+            if (day != null) {
+                fun hm(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { Plan.clock(it.hour * 60 + it.minute) }
+                VGap(8.dp)
+                Txt("☀️ 오늘 해 뜨는 때 ${hm(day.rise)}, 해 지는 때 ${hm(day.set)}", Type.Meta)
+                Txt(if (s.gates.isEmpty()) "서울 기준으로 계산해요. 장소를 넣으면 그 자리로 계산해요." else "첫 장소 자리로 인터넷 없이 계산해요.", Type.Meta, color = Ink.TextFaint)
+            }
+        }
+        VGap(8.dp)
+        Txt("아주 까맣고 무늬가 없는 사진만 까만 사진이에요. 불빛이 보이는 밤 풍경은 보통 사진처럼 뗀 걸로 봐요.", Type.Meta, color = Ink.TextFaint)
     }
 }
 
@@ -109,7 +190,7 @@ private fun TimeCard(s: Snap) {
         Sticker.rearm(ctx)
     }
     CardBox {
-        Txt("알림 요일", Type.Section)
+        Txt("📅 알림 요일", Type.Label)
         VGap(8.dp)
         DayChips(s.days) {
             Store.setDays(ctx, it)
@@ -118,7 +199,7 @@ private fun TimeCard(s: Snap) {
         VGap(8.dp)
         Txt("주말에는 알리지 않고 위치도 보지 않아요. 주말에 뗀 것은 다음 알림 요일에 알려요.", Type.Meta)
         VGap(16.dp)
-        Txt("알림 시간대", Type.Section)
+        Txt("🕘 알림 시간대", Type.Label)
         VGap(4.dp)
         SpanEditor(s.spans) { put(it) }
         VGap(8.dp)
@@ -128,7 +209,7 @@ private fun TimeCard(s: Snap) {
         VGap(8.dp)
         Txt("시간을 누르면 분까지 고를 수 있어요. 시간대가 떨어져 있으면(아침과 점심) 시간대마다 처음부터 다시 알려요.", Type.Meta)
         VGap(16.dp)
-        Txt("게이트까지 남았을 때 알릴 거리", Type.Section)
+        Txt("📏 게이트까지 남았을 때 알릴 거리", Type.Label)
         VGap(8.dp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(30, 60, 90, 120).forEach { m ->
@@ -155,7 +236,7 @@ private fun TimeCard(s: Snap) {
 private fun SpotsCard(s: Snap) {
     val ctx = LocalContext.current
     CardBox {
-        Txt("장소별 알림", Type.Section)
+        Txt("🗺 장소별 알림", Type.Label)
         VGap(4.dp)
         Txt("끈 장소는 알리지도 살펴보지도 않아요. 요일, 시간대, 반경은 홈에서 장소를 눌러 하나씩 정해요.", Type.Meta)
         VGap(8.dp)
@@ -194,7 +275,7 @@ private fun SpotsCard(s: Snap) {
 private fun FeelCard(s: Snap) {
     val ctx = LocalContext.current
     CardBox {
-        Txt("게이트 알림 다시 울림", Type.Section)
+        Txt("🔁 게이트 알림 다시 울림", Type.Label)
         VGap(8.dp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "안 울림", 3 to "3분 뒤", 5 to "5분 뒤").forEach { (m, label) ->
@@ -204,7 +285,7 @@ private fun FeelCard(s: Snap) {
         VGap(8.dp)
         Txt("게이트 알림 뒤에도 붙였어요를 안 누르면 한 번 더 울려요.", Type.Meta)
         VGap(16.dp)
-        Txt("진동 세기", Type.Section)
+        Txt("📳 진동 세기", Type.Label)
         VGap(8.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Chip("보통", !s.strongVibe) { Store.setStrong(ctx, false) }
@@ -216,7 +297,7 @@ private fun FeelCard(s: Snap) {
         VGap(8.dp)
         Txt("세게는 같은 진동을 두 번 이어서 울려요. 소리는 늘 없어요.", Type.Meta)
         VGap(16.dp)
-        Txt("켜짐 표시 알림", Type.Section)
+        Txt("🔔 켜짐 표시 알림", Type.Label)
         VGap(8.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Chip("보여요", s.liveNote) {
@@ -292,7 +373,7 @@ private fun ReadyListCard(tick: Int) {
     val r = remember(tick) { Ready.check(ctx) }
     val access = remember(tick) { PhotoScanner.access(ctx) }
     CardBox {
-        Txt("권한과 배터리", Type.Section)
+        Txt("초록 점은 됐고, 노란 점은 고칠 것이에요.", Type.Meta)
         VGap(8.dp)
         Item(access == PhotoScanner.Access.FULL, "사진과 동영상 모두 허용", "선택한 사진만이면 새 사진을 못 봐요", "앱 설정") { Ready.openAppSettings(ctx) }
         Item(r.fine, "정확한 위치", "대략적인 위치면 게이트를 못 맞혀요", "앱 설정") { Ready.openAppSettings(ctx) }

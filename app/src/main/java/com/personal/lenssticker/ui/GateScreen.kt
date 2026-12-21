@@ -1,9 +1,7 @@
 package com.personal.lenssticker.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,11 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.DefaultRoute
 import com.personal.lenssticker.data.Gate
@@ -45,55 +38,6 @@ import com.personal.lenssticker.data.Store
 import com.personal.lenssticker.place.GatePlace
 import com.personal.lenssticker.place.WifiPrint
 import kotlinx.coroutines.delay
-import kotlin.math.max
-
-/** 위치를 1초마다 모은다 (이 화면이 열려 있는 동안만) */
-internal class Recorder(private val ctx: Context) {
-    data class Fix(val lat: Double, val lng: Double, val acc: Float)
-
-    val fixes = mutableStateListOf<Fix>()
-    private var cb: LocationCallback? = null
-
-    @SuppressLint("MissingPermission")
-    fun start() {
-        stop()
-        fixes.clear()
-        val client = LocationServices.getFusedLocationProviderClient(ctx)
-        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
-            .setMinUpdateIntervalMillis(500L)
-            .build()
-        val c = object : LocationCallback() {
-            override fun onLocationResult(result: LocationResult) {
-                result.locations.forEach { l -> if (l.hasAccuracy()) fixes += Fix(l.latitude, l.longitude, l.accuracy) }
-            }
-        }
-        cb = c
-        runCatching { client.requestLocationUpdates(req, c, Looper.getMainLooper()) }
-    }
-
-    fun stop() {
-        cb?.let { c -> runCatching { LocationServices.getFusedLocationProviderClient(ctx).removeLocationUpdates(c) } }
-        cb = null
-    }
-
-    /** 정확한 것만 골라 (정확도 제곱의 역수로) 가중 평균. 정확도는 고른 것의 가운데 값 */
-    fun average(): Fix? {
-        if (fixes.isEmpty()) return null
-        val best = fixes.minOf { it.acc }
-        val keep = fixes.filter { it.acc <= max(best * 2f, best + 3f) }
-        var w = 0.0
-        var la = 0.0
-        var ln = 0.0
-        keep.forEach {
-            val k = 1.0 / (it.acc * it.acc).coerceAtLeast(0.25f)
-            w += k
-            la += it.lat * k
-            ln += it.lng * k
-        }
-        val accs = keep.map { it.acc }.sorted()
-        return Fix(la / w, ln / w, accs[accs.size / 2])
-    }
-}
 
 /** 경로 전체를 다루는 곳: 통째로 넣기, 기본 경로로 되돌리기, 회사 와이파이, 여기서 재 보기. 한 곳씩은 [SpotScreen] */
 @Composable
@@ -243,22 +187,35 @@ private fun WifiKeyCard(app: Context) {
 @Composable
 private fun CheckHereCard(app: Context) {
     val rec = remember { Recorder(app) }
+    val tally = remember { WifiTally() }
     var running by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableIntStateOf(0) }
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
     var verdict by remember { mutableStateOf("") }
+    val key = remember { Store.snap(app).wifiKey }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
     if (running) {
         LaunchedEffect(Unit) {
+            elapsed = 0
+            tally.reset()
             val s0 = Store.snap(app)
             rec.start()
+            // 1초마다 남은 시간을 줄이며 6초, 9초, 15초에 와이파이를 읽는다
+            suspend fun wait(sec: Int) = repeat(sec) {
+                delay(1_000L)
+                elapsed++
+            }
             WifiPrint.requestScan(app)
-            delay(6_000L)
+            wait(6)
             val first = WifiPrint.results(app, 10_000L)
-            delay(3_000L)
+            tally.take(first, s0.wifiKey)
+            wait(3)
             WifiPrint.requestScan(app)
-            delay(6_000L)
+            wait(6)
             rec.stop()
-            val raw = (first + WifiPrint.results(app, 10_000L))
+            val second = WifiPrint.results(app, 10_000L)
+            tally.take(second, s0.wifiKey)
+            val raw = (first + second)
             val comp = WifiPrint.company(raw, s0.wifiKey)
             val levels = WifiPrint.levels(WifiPrint.pick(raw, s0.wifiKey))
             val fix = rec.average()
@@ -291,7 +248,11 @@ private fun CheckHereCard(app: Context) {
     CardBox {
         Txt("🎯 지금 여기서 재기", Type.Title)
         VGap(8.dp)
-        Txt("15초 동안 GPS 와 와이파이를 보고, 지점마다 얼마나 맞는지 보여 줘요. 현장에서 알림이 제자리에서 울릴지 확인할 때 써요.", Type.Soft)
+        Txt("15초 동안 GPS와 와이파이를 보고, 지점마다 얼마나 맞는지 보여 줘요. 현장에서 알림이 제자리에서 울릴지 확인할 때 써요.", Type.Soft)
+        if (running) {
+            VGap(12.dp)
+            CollectPanel(rec, tally, elapsed, 15, key, saving = false)
+        }
         if (lines.isNotEmpty()) {
             VGap(12.dp)
             lines.forEach { Txt(it, Type.Meta, color = Ink.TextSoft) }

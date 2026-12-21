@@ -15,6 +15,7 @@ import com.personal.lenssticker.ui.StateWidget
  * - ✅ 붙였어요: 바로 붙음으로 바꾸고 오늘 남은 알림과 위치 보기를 모두 끈다
  * - ⏭ 타워에서 붙일게요: 오늘은 타워 전까지 조용히 (타워, 게이트 알림은 그대로)
  * - 3분 뒤 한 번 더 울림
+ * - 🌑 까만 사진 묻기: 📸 뗐어요 (그 쪽을 뗌으로), 🔒 붙인 채예요 (그대로)
  */
 class ActionReceiver : BroadcastReceiver() {
     companion object {
@@ -23,8 +24,12 @@ class ActionReceiver : BroadcastReceiver() {
         const val REPEAT = "com.personal.lenssticker.REPEAT"
         const val STILL_ON = "com.personal.lenssticker.STILL_ON"
         const val HOLD = "com.personal.lenssticker.HOLD"
+        const val DARK_YES = "com.personal.lenssticker.DARK_YES"
+        const val DARK_NO = "com.personal.lenssticker.DARK_NO"
         const val EXTRA_KIND = "kind"
         const val EXTRA_PLACE = "place"
+        const val EXTRA_FRONT = "front"
+        const val EXTRA_BACK = "back"
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -49,6 +54,17 @@ class ActionReceiver : BroadcastReceiver() {
                 val tower = Rules.towerName(Store.snap(app)) ?: "타워"
                 Store.log(app, "⏭ 오늘은 ${tower}에서 붙이기로 했어요. 그 전까지 조용히 할게요")
                 StateWidget.refresh(app)
+            }
+            DARK_YES -> {
+                Reminder.tick(app)
+                NotificationManagerCompat.from(app).cancel(Reminder.ID_DARK)
+                val front = intent.getBooleanExtra(EXTRA_FRONT, true)
+                val back = intent.getBooleanExtra(EXTRA_BACK, true)
+                Sticker.markOff(app, "까만 사진, 알림에서 '뗐어요'", front, back)
+            }
+            DARK_NO -> {
+                NotificationManagerCompat.from(app).cancel(Reminder.ID_DARK)
+                Store.log(app, "🔒 까만 사진은 스티커를 붙인 채 찍힌 걸로 했어요")
             }
             REPEAT -> {
                 val s = Store.snap(app)

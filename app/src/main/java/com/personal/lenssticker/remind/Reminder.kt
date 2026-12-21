@@ -39,6 +39,7 @@ object Reminder {
     const val ID_WATCH = 11
     const val ID_STATE = 12
     const val ID_LIVE = 13
+    const val ID_DARK = 14
 
     /** 똑똑 뚜우, 두 번 (약 3초) */
     val PATTERN = longArrayOf(0, 160, 110, 160, 110, 620, 480, 160, 110, 160, 110, 620)
@@ -200,6 +201,40 @@ object Reminder {
         NotificationManagerCompat.from(ctx).notify(ID_STATE, n)
     }
 
+    /**
+     * 까만 사진이 들어왔을 때 묻기. 밤이나 어두운 곳에서 떼고 찍었을 수도, 붙인 채 찍혔을 수도 있어서.
+     * 📸 뗐어요를 누르면 그 쪽 카메라를 뗌으로 바꾼다. 조용한 알림이다
+     */
+    fun darkAsk(ctx: Context, what: String, at: Long, front: Boolean, back: Boolean) {
+        if (!canPost(ctx)) return
+        val sides = Rules.sidesText(front, back)
+        val body = "${Rules.whenText(at)}에 찍은 ${what}${Rules.iGa(what)} 아주 까매요 ($sides).\n" +
+            "🌙 밤이나 어두운 곳에서 스티커를 떼고 찍었으면 📸 뗐어요를 눌러 주세요.\n" +
+            "🔒 스티커를 붙인 채 찍혔으면 붙인 채예요를 누르거나 그냥 두면 돼요."
+        val yes = PendingIntent.getBroadcast(
+            ctx,
+            8,
+            Intent(ctx, ActionReceiver::class.java)
+                .setAction(ActionReceiver.DARK_YES)
+                .putExtra(ActionReceiver.EXTRA_FRONT, front)
+                .putExtra(ActionReceiver.EXTRA_BACK, back),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(ctx, CH_STATE)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("🌑 까만 ${what}${Rules.iGa(what)} 들어왔어요")
+            .setContentText("스티커를 떼고 찍었나요?")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openHome(ctx))
+            .addAction(0, "📸 뗐어요", yes)
+            .addAction(0, "🔒 붙인 채예요", action(ctx, ActionReceiver.DARK_NO, 9))
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setTimeoutAfter(12 * 60 * 60_000L)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(ID_DARK, n)
+    }
+
     /** 정밀 위치를 도는 동안 떠 있는 알림 (포그라운드 서비스용) */
     fun watching(ctx: Context): Notification =
         NotificationCompat.Builder(ctx, CH_WATCH)
@@ -238,6 +273,7 @@ object Reminder {
         NotificationManagerCompat.from(ctx).cancel(ID_REMIND)
         NotificationManagerCompat.from(ctx).cancel(ID_STATE)
         NotificationManagerCompat.from(ctx).cancel(ID_WATCH)
+        NotificationManagerCompat.from(ctx).cancel(ID_DARK)
         ctx.getSystemService(AlarmManager::class.java)?.cancel(repeatIntent(ctx, Kind.GATE, ""))
     }
 
