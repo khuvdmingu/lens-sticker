@@ -14,6 +14,8 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 PhotoWatchJob.schedule(ctx.applicationContext, force = true)
+                // 다시 켜면 울타리가 지워져 있으니 '처음 켜기'로 넣는다 (이미 안에 있으면 바로 한 번 알림)
+                com.personal.lenssticker.data.Store.setFenceOn(ctx, false)
                 Sticker.rearm(ctx)
             }
         }

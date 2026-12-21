@@ -62,6 +62,10 @@ object GatePlace {
                 }
                 return
             }
+            // 오늘 이미 같은 울타리를 걸어 뒀으면 건드리지 않는다. 다시 넣으면 앱을 열 때마다 정밀 위치가 켜지고(배터리),
+            // 처음 알림을 빼고 다시 넣으면 막 들어와서 아직 안 온 신호가 지워져 알림을 놓칠 수 있다
+            val sig = Rules.today() + "|" + s.gates.joinToString(";") { "${it.kind},${it.lat},${it.lng},${it.radius(s.alertM)}" }
+            if (wasOn && Store.fenceSig(app) == sig) return
             val anchor = s.gates.lastOrNull { it.kind == Kind.GATE }
                 ?: s.gates.lastOrNull { it.kind == Kind.TOWER }
                 ?: s.gates.last()
@@ -78,6 +82,7 @@ object GatePlace {
             client.addGeofences(req, pending(app))
                 .addOnSuccessListener {
                     if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${s.gates.size}곳)")
+                    Store.setFenceSig(app, sig)
                     Store.setFenceOn(app, true)
                 }
                 .addOnFailureListener { e ->

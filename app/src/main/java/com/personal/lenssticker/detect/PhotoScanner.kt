@@ -28,7 +28,7 @@ import kotlin.math.max
 
 /**
  * 마지막으로 본 뒤 새로 들어온 사진과 영상을 훑어, 카메라로 방금 찍은 것이 있으면 뗌으로 바꾼다.
- * 카메라 앱이 저장했거나 카메라 폴더(DCIM/Camera)에 있는 것만 센다. 기종은 가리지 않는다 (12-20 결정).
+ * 카메라 앱이 저장한 것만 센다. 저장한 앱을 모르면 카메라 폴더(DCIM/Camera)에 있는 것만. 기종은 가리지 않는다 (12-20 결정).
  * 거르는 것: 다운로드, 스크린샷과 화면 녹화, 메신저나 갤러리가 저장한 것, 30분보다 오래된 사진, 까만 사진.
  */
 object PhotoScanner {
@@ -236,7 +236,9 @@ object PhotoScanner {
     private fun notCamera(path: String, owner: String?): String? = when {
         isScreenCapture(path) -> "스크린샷이나 화면 녹화"
         isDownload(path) -> "다운로드"
-        isCameraApp(owner) || isCameraFolder(path) -> null
+        isCameraApp(owner) -> null
+        // 저장한 앱을 모를 때만 폴더로 본다. 갤러리에서 고친 사본이나 동기화된 사진은 카메라 폴더에 있어도 뺀다
+        owner.isNullOrBlank() && isCameraFolder(path) -> null
         else -> "카메라로 찍은 게 아님 (저장한 앱 ${owner ?: "모름"})"
     }
 

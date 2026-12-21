@@ -135,6 +135,7 @@ fun GateScreen(onBack: () -> Unit) {
     var paste by remember { mutableStateOf("") }
     var pasteMsg by remember { mutableStateOf("") }
     var resetAsk by remember { mutableStateOf(false) }
+    var replaceAsk by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { rec.stop() } }
 
     // 건물 안 지점은 와이파이를 넉넉히 모으려고 45초, 바깥은 30초
@@ -279,17 +280,22 @@ fun GateScreen(onBack: () -> Unit) {
             VGap(8.dp)
             Txt("한 줄에 한 곳씩: 종류 | 이름 | 위도, 경도 | 반경(m). 종류는 미리, 입구, 밥, 타워, 게이트. '📶 와이파이 | 이름에 들어가는 말' 줄로 회사 와이파이도 정해요. 넣으면 지금 경로를 통째로 바꿔요.", Type.Soft)
             VGap(12.dp)
-            InputBox(paste, { paste = it }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
+            InputBox(paste, { paste = it; replaceAsk = false }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
             if (pasteMsg.isNotEmpty()) {
                 VGap(8.dp)
                 Txt(pasteMsg, Type.Meta, color = Ink.Warn)
             }
             VGap(12.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("이 경로로 바꾸기", Modifier.weight(1f), tone = Tone.PRIMARY) {
+                PillButton(if (replaceAsk) "한 번 더 누르면 바꿔요" else "이 경로로 바꾸기", Modifier.weight(1f), tone = Tone.PRIMARY) {
                     val r = parseRoute(paste)
+                    val recorded = Store.snap(app).gates.count { it.wifi.isNotEmpty() }
                     if (r.err != null) {
                         pasteMsg = r.err
+                    } else if (recorded > 0 && !replaceAsk) {
+                        // 현장에서 기록한 지점(와이파이)이 통째로 사라지므로 한 번 더 묻는다
+                        replaceAsk = true
+                        pasteMsg = "현장에서 기록한 지점 ${recorded}곳의 와이파이도 같이 지워져요. 맞으면 한 번 더 눌러 주세요."
                     } else {
                         Store.replaceRoute(app, r.gates)
                         r.wifiKey?.let { Store.setWifiKey(app, it) }
