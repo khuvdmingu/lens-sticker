@@ -5,4 +5,10 @@
         <item name="android:colorBackground">@color/ic_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- 시간 고르기 창: 앱과 같은 어두운 카드 바탕에 보라 -->
+    <style name="TimePicker.LensSticker" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF8C9EFF</item>
+        <item name="android:colorBackground">#FF181B21</item>
+    </style>
 </resources>

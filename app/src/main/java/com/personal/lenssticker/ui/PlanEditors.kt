@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.personal.lenssticker.R
 import com.personal.lenssticker.data.Plan
 import com.personal.lenssticker.data.Span
 import java.time.DayOfWeek
@@ -91,5 +92,5 @@ fun SpanEditor(spans: List<Span>, onChange: (List<Span>) -> Unit) {
 /** 시스템 시계 창. 밤 12시(1440)는 0시로 연다 */
 private fun pickTime(ctx: Context, min: Int, onPick: (Int) -> Unit) {
     val m = min % 1440
-    TimePickerDialog(ctx, { _, h, mi -> onPick(h * 60 + mi) }, m / 60, m % 60, false).show()
+    TimePickerDialog(ctx, R.style.TimePicker_LensSticker, { _, h, mi -> onPick(h * 60 + mi) }, m / 60, m % 60, false).show()
 }

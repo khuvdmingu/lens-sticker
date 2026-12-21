@@ -162,12 +162,18 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
             rec.stop()
             val merged = WifiPrint.merge(scans)
             val fix = rec.average()
-            if (fix != null) pos = Pos(fix.lat, fix.lng, fix.acc)
+            // 건물 안이라 흐린 위치가 원래 자리와 어긋나지 않으면, 더 정확한 원래 자리를 지킨다
+            val old = pos
+            val keep = fix != null && old != null && fix.acc > 25f && old.acc < fix.acc &&
+                GatePlace.distance(old.lat, old.lng, fix.lat, fix.lng) <= fix.acc
+            if (fix != null && !keep) pos = Pos(fix.lat, fix.lng, fix.acc)
             if (merged.isNotEmpty()) wifi = merged
             msg = when {
                 fix == null && merged.isEmpty() -> "위치를 못 잡았어요. 폰 위치가 켜져 있는지 보고 다시 해 주세요."
                 fix == null && pos != null -> "위치는 못 잡아서 그대로 두고, 와이파이 ${merged.size}개만 새로 담았어요."
                 fix == null -> "와이파이만 담았어요. 위치는 좌표로 넣거나 다시 기록해 주세요."
+                keep && merged.isEmpty() -> "위치가 약 ${fix.acc.toInt()}m로 흐려서 원래 자리를 그대로 뒀어요. 와이파이도 안 보여요."
+                keep -> "위치는 약 ${fix.acc.toInt()}m로 흐려서 원래 자리를 두고, 와이파이 ${merged.size}개를 담았어요."
                 fix.acc > 25f && merged.isEmpty() -> "정확도가 약 ${fix.acc.toInt()}m로 낮고 와이파이도 안 보여요. 조금 옮겨서 다시 해 보세요."
                 fix.acc > 25f -> "정확도가 약 ${fix.acc.toInt()}m로 낮지만, 건물 안이면 와이파이 ${merged.size}개로 알아봐요."
                 else -> "정확도 약 ${fix.acc.toInt()}m, 와이파이 ${merged.size}개를 담았어요."
