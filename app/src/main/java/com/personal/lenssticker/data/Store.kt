@@ -66,6 +66,22 @@ data class Gate(
 
 data class LogLine(val at: Long, val text: String)
 
+/**
+ * 까만 사진(스티커를 붙인 채 찍힌 것처럼 아주 까맣고 무늬가 없는 사진과 영상)을 어떻게 볼까.
+ * 밤에 찍은 사진도 까말 수 있어서 고르게 한다 (12-22 사용자 요청). 기본은 [NIGHT].
+ */
+enum class DarkPhoto(val emoji: String, val label: String, val hint: String) {
+    NIGHT("🌙", "밤에는 뗀 걸로", "해 진 뒤부터 해 뜨기 전까지 찍은 까만 사진은 뗀 걸로 봐요. 낮에 찍은 까만 사진은 알림으로 물어봐요."),
+    ASK("🔔", "늘 물어봐요", "까만 사진이 들어오면 낮이든 밤이든 조용한 알림으로 물어봐요. 📸 뗐어요를 누르면 켜져요."),
+    COUNT("📸", "늘 뗀 걸로", "까만 사진도 다른 사진처럼 뗀 걸로 봐요. 붙인 채 찍혔으면 ✅ 아직 붙어 있어요를 눌러요."),
+    SKIP("⏭", "늘 넘겨요", "까만 사진은 스티커를 붙인 채 찍힌 걸로 보고 세지 않아요. 예전 방식이에요."),
+    ;
+
+    companion object {
+        fun of(name: String?): DarkPhoto = entries.firstOrNull { it.name == name } ?: NIGHT
+    }
+}
+
 /** 지금 상태 한 장 */
 data class Snap(
     val armed: Boolean = false,
@@ -103,6 +119,8 @@ data class Snap(
     val liveNote: Boolean = true,
     /** 이 날은 쉬는 날 (재택, 휴가): 알림과 위치를 끈다 */
     val restDay: String = "",
+    /** 까만 사진을 어떻게 볼까 */
+    val dark: DarkPhoto = DarkPhoto.NIGHT,
 )
 
 /**
@@ -143,6 +161,7 @@ object Store {
     private const val K_STRONG = "strong_vibe"
     private const val K_LIVE_NOTE = "live_note"
     private const val K_REST = "rest_day"
+    private const val K_DARK = "dark_photo"
     private const val LOG_MAX = 80
     const val GATE_MAX = 20
 
@@ -192,6 +211,7 @@ object Store {
         strongVibe = p.getBoolean(K_STRONG, false),
         liveNote = p.getBoolean(K_LIVE_NOTE, true),
         restDay = p.getString(K_REST, "") ?: "",
+        dark = DarkPhoto.of(p.getString(K_DARK, null)),
     )
 
     private fun kindsOf(s: String?): Set<Kind> =
@@ -266,6 +286,8 @@ object Store {
     fun setLiveNote(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(K_LIVE_NOTE, on).apply()
 
     fun setRest(ctx: Context, day: String) = prefs(ctx).edit().putString(K_REST, day).apply()
+
+    fun setDark(ctx: Context, d: DarkPhoto) = prefs(ctx).edit().putString(K_DARK, d.name).apply()
 
     fun defaultVer(ctx: Context): Int = prefs(ctx).getInt(K_DEFAULT_VER, 0)
 

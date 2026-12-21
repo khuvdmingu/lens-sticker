@@ -292,7 +292,7 @@ private fun RouteCard(s: Snap, onSpot: (String?) -> Unit, onGate: () -> Unit, on
                         meText = "위치 권한을 먼저 허용해 주세요."
                         return@LinkButton
                     }
-                    meText = "위치를 찾는 중이에요"
+                    meText = "📡 지금 위치를 한 번 받는 중이에요. GPS와 주변 와이파이로 찾아요"
                     currentFix(ctx) { loc ->
                         me = loc
                         meText = if (loc == null) {
@@ -317,11 +317,14 @@ private fun RouteCard(s: Snap, onSpot: (String?) -> Unit, onGate: () -> Unit, on
             VGap(8.dp)
             Hairline()
             VGap(4.dp)
-            s.gates.sortedBy { it.kind.ordinal }.forEach { g ->
+            routeOrder(s.gates).forEachIndexed { i, g ->
                 Row(
                     Modifier.fillMaxWidth().press { onSpot(g.id) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 지도 점과 같은 번호
+                    NumBadge(i + 1, if (g.on) kindColor(g.kind) else Ink.TextFaint)
+                    HGap(8.dp)
                     Txt(g.kind.emoji, Type.Title, modifier = Modifier.dim(!g.on))
                     HGap(12.dp)
                     Column(Modifier.weight(1f).dim(!g.on)) {
