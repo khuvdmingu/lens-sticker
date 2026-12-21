@@ -1,0 +1,45 @@
+# 아이폰판 확인. 설치 파일은 만들지 않는다 (설치는 맥북의 Xcode 로, docs/아이폰-설치.md).
+# 규칙 시험은 값싼 리눅스에서 늘 돌고, 값이 비싼 맥은 커밋 메시지에 [mac] 이나 [sim] 이 있을 때만 돈다.
+#   [mac] 컴파일만   [sim] 컴파일하고 가상 아이폰에서 화면과 길 알림 확인
+name: iPhone
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths: ['ios/**', 'tools/ios_*', 'tools/ios-sim/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: 규칙 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 프로젝트 파일이 소스와 맞는지
+        run: python3 tools/ios_project.py --check
+      - name: 시간, 장소, 판정 규칙
+        run: swift --version && swift test --package-path ios/Core
+
+  app:
+    name: 컴파일
+    needs: core
+    if: contains(github.event.head_commit.message, '[mac]') || contains(github.event.head_commit.message, '[sim]')
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 가상 아이폰용으로 컴파일
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project ios/LensSticker.xcodeproj -scheme LensSticker -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: |BUILD |기본 경로" | sort -u | head -80
