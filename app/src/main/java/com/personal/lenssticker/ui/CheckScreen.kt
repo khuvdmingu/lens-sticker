@@ -58,7 +58,12 @@ fun CheckScreen(onBack: () -> Unit) {
         mutableStateOf(ContextCompat.checkSelfPermission(app, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var details by remember { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCam = it }
+    // 한 번 거절하면 다시 물어도 창이 안 뜰 수 있어서, 그때는 앱 설정으로 보낸다
+    var denied by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasCam = it
+        denied = !it
+    }
 
     BackHandler { onBack() }
     DisposableEffect(Unit) {
@@ -97,6 +102,11 @@ fun CheckScreen(onBack: () -> Unit) {
                 Txt("스티커가 렌즈를 덮었는지 밝기만 재요. 카메라 화면을 띄우지도, 저장하지도 않아요.", Type.Soft)
                 VGap(16.dp)
                 PillButton("허용", Modifier.fillMaxWidth(), tone = Tone.PRIMARY) { ask.launch(Manifest.permission.CAMERA) }
+                if (denied) {
+                    VGap(8.dp)
+                    Txt("창이 안 뜨면 앱 설정의 권한에서 카메라를 허용해 주세요.", Type.Meta)
+                    LinkButton("앱 설정 열기", color = Ink.TextSoft) { Ready.openAppSettings(ctx) }
+                }
             }
             return@Column
         }

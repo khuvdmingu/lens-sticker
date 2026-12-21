@@ -16,6 +16,8 @@ class GeofenceReceiver : BroadcastReceiver() {
         val ev = GeofencingEvent.fromIntent(intent) ?: return
         if (ev.hasError()) {
             Store.log(app, "울타리 오류: ${GeofenceStatusCodes.getStatusCodeString(ev.errorCode)}")
+            // 폰 위치를 끄면 Play 서비스가 울타리를 모두 지운다. 다음에 맞출 때 '처음 켜기'로 다시 넣게 한다
+            if (ev.errorCode == GeofenceStatusCodes.GEOFENCE_NOT_AVAILABLE) Store.setFenceOn(app, false)
             return
         }
         if (ev.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) return
