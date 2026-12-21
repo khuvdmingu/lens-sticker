@@ -8,7 +8,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "app/src/main/res/drawable/ic_launcher_foreground.xml"
@@ -72,13 +72,17 @@ def icon():
     n = SIZE * OVER
     k = GLYPH * OVER / 960  # 그림은 960 x 960, y 는 -960 에서 0
     off = (SIZE - GLYPH) * OVER / 2
-    total = np.zeros((n, n), np.int8)
+    # 한 줄씩 왼쪽부터 감긴 횟수를 센다. 겹쳐 그린 곳도 안쪽으로 본다 (nonzero)
+    turn = np.zeros((n, n + 1), np.int32)
     for p in outline(d):
         pts = [(off + a * k, off + (b + 960) * k) for a, b in p]
-        area = sum(pts[j - 1][0] * pts[j][1] - pts[j][0] * pts[j - 1][1] for j in range(len(pts)))
-        m = Image.new("L", (n, n))
-        ImageDraw.Draw(m).polygon(pts, fill=1)
-        total += np.asarray(m, np.int8) * (1 if area > 0 else -1)
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            if y0 == y1:
+                continue
+            rows = np.arange(int(np.ceil(min(y0, y1) - 0.5)), int(np.ceil(max(y0, y1) - 0.5)))
+            xs = x0 + (rows + 0.5 - y0) * (x1 - x0) / (y1 - y0)
+            np.add.at(turn, (rows, np.clip(np.ceil(xs - 0.5).astype(int), 0, n)), 1 if y1 > y0 else -1)
+    total = np.cumsum(turn, axis=1)[:, :n]
     mask = Image.fromarray(np.where(total != 0, 255, 0).astype(np.uint8)).resize((SIZE, SIZE), Image.LANCZOS)
     img = Image.new("RGB", (SIZE, SIZE), BG)
     img.paste(FG, (0, 0), mask)
