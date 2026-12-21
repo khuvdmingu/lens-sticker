@@ -43,6 +43,12 @@ jobs:
           xcodebuild -project ios/LensSticker.xcodeproj -scheme LensSticker -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             build 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: |BUILD |기본 경로" | sort -u | head -80
+      - name: 진짜 아이폰용으로 컴파일 (서명 없이)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/LensSticker.xcodeproj -scheme LensSticker -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | grep -E "error:|warning: |BUILD |기본 경로" | sort -u | head -80
       - name: 가상 아이폰에서 화면과 길 알림 보기
         if: contains(github.event.head_commit.message, '[sim]')
         run: bash tools/ios-sim/run.sh build/Build/Products/Debug-iphonesimulator/LensSticker.app "$RUNNER_TEMP/shots"
