@@ -5,7 +5,7 @@
 set -uo pipefail
 APP=$1 OUT=$2 ID=com.khuvdmingu.lenssticker HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"
-step() { echo "== $* ($SECONDS초)"; }
+step() { echo "== $* (${SECONDS}초)"; }
 fail() { echo "::error::$*"; exit 1; }
 
 step "가상 아이폰 켜기"

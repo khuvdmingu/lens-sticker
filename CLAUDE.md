@@ -14,6 +14,10 @@
 - 덮임 확인은 카메라 미리보기를 띄우지 않고 프레임을 저장하지 않는다. 판정 기준은 `check/CoverChecker.kt` 의 CoverRules 한 곳에서만 고친다.
 - 디자인은 사진 코치와 같은 Duo 토큰(`ui/Tokens.kt`). 간격 4dp 단위, 해요체, 왼쪽 정렬, 가운뎃점(·) 없이, 영어와 숫자 뒤 조사는 붙여 쓴다.
 - 큰 기능은 `feat/<이름>` 브랜치에서 컴파일을 통과시킨 뒤 main 에 합친다.
+- 아이폰판(`ios/`)도 같은 원칙이다: 인터넷 코드 없음, 좌표는 `data/DefaultRoute.kt` 에만(빌드할 때 `tools/ios_route.py` 가 앱 안으로만 옮김, 값 출력 금지), 카메라 화면을 띄우거나 저장하지 않음, 정밀 위치는 뗌 + 평일 알림 시간에만.
+- 시간, 장소, 판정 규칙은 안드로이드(data/Plan.kt, Rules.kt, place/ApproachService.kt)와 아이폰(`ios/Core`)에 하나씩 있다. 한쪽을 고치면 다른 쪽과 시험도 같이 고친다.
+- `ios/` 에 Swift 파일을 더하거나 지우면 `python tools/ios_project.py` 를 돌려 Xcode 프로젝트를 다시 만든다.
+- 맥 빌드는 무료 몫(한 달 약 190분)이 있어서 커밋 메시지에 `[mac]`(컴파일만)이나 `[sim]`(가상 아이폰 시험까지)을 넣을 때만 돈다. main 합치기 커밋에는 넣지 않는다.
 - 서명 키와 시크릿 값을 출력하지 않는다 (원본 work/_keys/lens-sticker).
 - 이 PC 의 Git Bash 에서 `.bat`, `.jar` 파일을 복사하면 명령이 멈춘다. PowerShell 로 한다.
 

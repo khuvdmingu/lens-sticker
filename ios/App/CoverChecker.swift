@@ -1,9 +1,9 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import CoreMotion
 import Foundation
 
 /// 덮임 확인. 카메라를 하나씩 열어 밝기 숫자만 재고(미리보기 없음, 저장 없음), 그동안 돌린 각도와 세운 각도를 같이 본다
-final class CoverChecker: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CoverChecker: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     enum Phase { case ready, running, done }
 
     enum Outcome { case covered, open, unsure, noCamera }
