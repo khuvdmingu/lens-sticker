@@ -280,7 +280,7 @@ fun GateScreen(onBack: () -> Unit) {
             VGap(8.dp)
             Txt("한 줄에 한 곳씩: 종류 | 이름 | 위도, 경도 | 반경(m). 종류는 미리, 입구, 밥, 타워, 게이트. '📶 와이파이 | 이름에 들어가는 말' 줄로 회사 와이파이도 정해요. 넣으면 지금 경로를 통째로 바꿔요.", Type.Soft)
             VGap(12.dp)
-            InputBox(paste, { paste = it }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
+            InputBox(paste, { paste = it; replaceAsk = false }, "🚌 미리 | 공원 | 37.1, 127.1 | 500", singleLine = false)
             if (pasteMsg.isNotEmpty()) {
                 VGap(8.dp)
                 Txt(pasteMsg, Type.Meta, color = Ink.Warn)

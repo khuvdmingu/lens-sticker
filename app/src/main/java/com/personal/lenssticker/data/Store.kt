@@ -115,6 +115,7 @@ object Store {
     private const val K_LOG = "log"
     private const val K_MEDIA = "media_cursor"
     private const val K_FENCE = "fence_on"
+    private const val K_FENCE_SIG = "fence_sig"
     private const val K_STAGE_DAY = "stage_day"
     private const val K_STAGES = "stages"
     private const val K_STAGE_AT = "stage_at"
@@ -307,6 +308,11 @@ object Store {
     fun fenceOn(ctx: Context): Boolean = prefs(ctx).getBoolean(K_FENCE, false)
 
     fun setFenceOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(K_FENCE, on).apply()
+
+    /** 지금 걸려 있는 울타리의 날짜와 지점 (바뀐 게 없으면 다시 넣지 않으려고) */
+    fun fenceSig(ctx: Context): String = prefs(ctx).getString(K_FENCE_SIG, "") ?: ""
+
+    fun setFenceSig(ctx: Context, sig: String) = prefs(ctx).edit().putString(K_FENCE_SIG, sig).apply()
 
     // ---- 기록 ----
 

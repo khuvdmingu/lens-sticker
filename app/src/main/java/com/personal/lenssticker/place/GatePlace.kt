@@ -62,6 +62,10 @@ object GatePlace {
                 }
                 return
             }
+            // 오늘 이미 같은 울타리를 걸어 뒀으면 건드리지 않는다. 다시 넣으면 앱을 열 때마다 정밀 위치가 켜지고(배터리),
+            // 처음 알림을 빼고 다시 넣으면 막 들어와서 아직 안 온 신호가 지워져 알림을 놓칠 수 있다
+            val sig = Rules.today() + "|" + s.gates.joinToString(";") { "${it.kind},${it.lat},${it.lng},${it.radius(s.alertM)}" }
+            if (wasOn && Store.fenceSig(app) == sig) return
             val anchor = s.gates.lastOrNull { it.kind == Kind.GATE }
                 ?: s.gates.lastOrNull { it.kind == Kind.TOWER }
                 ?: s.gates.last()
@@ -71,15 +75,14 @@ object GatePlace {
                 fence("s$i", g, max(g.radius(s.alertM) + 100, 200).toFloat(), 10_000)
             }
             val req = GeofencingRequest.Builder()
-                // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우).
-                // 이미 켜 둔 울타리를 다시 넣을 때(앱을 열 때마다 등)는 알리지 않는다. 그러지 않으면
-                // 정밀 위치가 쉬러 간 뒤에도 앱을 열 때마다 5분씩 다시 켜진다 (배터리)
-                .setInitialTrigger(if (wasOn) 0 else GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                // 켤 때 이미 안에 있으면 바로 한 번 알려 준다 (알림 시간이 시작될 때 게이트 근처인 경우)
+                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
                 .addGeofences(fences)
                 .build()
             client.addGeofences(req, pending(app))
                 .addOnSuccessListener {
                     if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${s.gates.size}곳)")
+                    Store.setFenceSig(app, sig)
                     Store.setFenceOn(app, true)
                 }
                 .addOnFailureListener { e ->
