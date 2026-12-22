@@ -175,7 +175,7 @@ private struct ExpiryNote: View {
             let soon = at.timeIntervalSinceNow < 2 * 86400
             HStack(spacing: 8) {
                 Dot(color: soon ? Ink.warn : Ink.faint)
-                Text("\(Rules.whenText(at))까지 쓸 수 있어요\(soon ? ". 맥북에 연결해 다시 설치해 주세요" : "")").meta().wide()
+                Text("\(Rules.whenText(at))까지 쓸 수 있어요\(soon ? ". SideStore에서 새로 고침하거나 Xcode로 다시 설치해 주세요" : "")").meta().wide()
             }
             .padding(.horizontal, 8)
         }

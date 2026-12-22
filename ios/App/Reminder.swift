@@ -102,7 +102,7 @@ final class Reminder: NSObject, UNUserNotificationCenterDelegate {
         for (id, before, title) in [("expire1", 24.0, "⏳ 내일이면 렌즈 스티커가 안 열려요"), ("expire2", 3.0, "⏳ 곧 렌즈 스티커가 안 열려요")] {
             let sec = at.timeIntervalSinceNow - before * 3600
             guard sec > 0 else { continue }
-            let c = content((title, "\(day)까지예요. 맥북에 연결해 Xcode에서 ▶를 한 번 누르면 7일 더 써요."), "")
+            let c = content((title, "\(day)까지예요. SideStore에서 새로 고침하거나 맥북 Xcode에서 ▶를 누르면 7일 더 써요."), "")
             c.badge = nil
             post(id, c, after: sec)
         }
