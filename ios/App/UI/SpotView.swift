@@ -115,6 +115,7 @@ struct SpotView: View {
                     }
                 }
                 .padding(16)
+                .page()
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Ink.bg)

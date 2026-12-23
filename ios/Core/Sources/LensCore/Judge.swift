@@ -116,6 +116,17 @@ enum Cover { case wait, looking, covered, open, unsure
     }
 }
 
+/// 접는 아이폰의 앞 카메라 자리. 접으면 바깥 것, 펼치면 안쪽 것만 켜진다 (안드로이드 check/Folds.kt 의 Pose)
+enum Pose { case closed, open
+
+    /// 시스템이 준 카메라 종류 이름으로 가린다. 새 이름이라 옛 Xcode 에서도 컴파일되게 글자로 본다
+    init?(lensType: String) {
+        if lensType.contains("Outer") { self = .closed } else if lensType.contains("Inner") { self = .open } else { return nil }
+    }
+
+    var camera: String { self == .closed ? "바깥 앞 카메라" : "안쪽 앞 카메라" }
+}
+
 /// 카메라 하나를 본 숫자
 struct CoverStats: Equatable {
     var mean: Float

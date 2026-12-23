@@ -244,6 +244,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(CoverRules.camLux(iso: 100, exposure: 0.01, aperture: 1.8, mean: 118)!, 810, accuracy: 1)
     }
 
+    func test접는_아이폰의_앞_카메라() {
+        XCTAssertEqual(Pose(lensType: "AVCaptureDeviceTypeBuiltInOuterUltraWideCamera"), .closed)
+        XCTAssertEqual(Pose(lensType: "AVCaptureDeviceTypeBuiltInInnerUltraWideCamera"), .open)
+        // 다른 아이폰의 카메라는 접는 폰으로 보지 않는다
+        for t in ["WideAngle", "UltraWide", "TrueDepth", "Telephoto"] { XCTAssertNil(Pose(lensType: "AVCaptureDeviceTypeBuiltIn\(t)Camera")) }
+    }
+
     func test밝기_칸() {
         var px = [UInt8](repeating: 0, count: 64 * 48)
         XCTAssertTrue(LumaGrid(px, rowBytes: 64, width: 64, height: 48).black)

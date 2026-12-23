@@ -193,6 +193,7 @@ fun SpotScreen(id: String?, onBack: () -> Unit) {
             .background(Ink.Bg)
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
+            .page()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         TopBar(if (orig == null) "장소 더하기" else "장소 고치기") { leave() }

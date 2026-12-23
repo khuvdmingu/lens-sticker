@@ -34,6 +34,7 @@ struct SettingsView: View {
                 Button("회사 기본 경로로 되돌리기") { askReset = true }.buttonStyle(Pill(tone: .ghost))
             }
             .padding(16)
+            .page()
         }
         .background(Ink.bg)
         .navigationTitle("설정")

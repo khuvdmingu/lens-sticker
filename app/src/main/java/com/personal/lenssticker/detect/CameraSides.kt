@@ -1,6 +1,7 @@
 package com.personal.lenssticker.detect
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import androidx.exifinterface.media.ExifInterface
@@ -35,10 +36,11 @@ object CameraSides {
         return if (abs(rival.first - f) - abs(best.first - f) < 0.15f) Side.UNKNOWN else best.second
     }
 
-    /** 이 폰이 앱에 알려 주는 카메라(물리 카메라 포함)의 초점 거리와 방향 */
+    /** 이 폰이 앱에 알려 주는 카메라(물리 카메라 포함)의 초점 거리와 방향. 접는 폰은 접고 펼칠 때 앞 카메라가 바뀔 수 있어 볼 때마다 모아 더한다 */
     fun table(ctx: Context): List<Pair<Float, Side>> {
-        table?.let { return it }
-        val out = mutableListOf<Pair<Float, Side>>()
+        val old = table
+        if (old != null && !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)) return old
+        val out = old.orEmpty().toMutableList()
         runCatching {
             val cm = ctx.getSystemService(CameraManager::class.java) ?: return@runCatching
             for (id in cm.cameraIdList) {

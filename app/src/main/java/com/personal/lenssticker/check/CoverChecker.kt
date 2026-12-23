@@ -1,6 +1,7 @@
 package com.personal.lenssticker.check
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -22,6 +23,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.personal.lenssticker.Sticker
 import com.personal.lenssticker.data.Store
@@ -88,6 +90,12 @@ data class CheckUi(
     val upDeg: Float = 90f,
     val lux: Float = -1f,
     val outcome: Outcome? = null,
+    /** 접는 폰이라 접은 채로 한 번, 펼친 채로 한 번 봐야 한다 */
+    val twice: Boolean = false,
+    /** 이 상태로 바꿔 주기를 기다리는 중 */
+    val ask: Pose? = null,
+    /** 어중간하게 접혀 있어 기다리는 중 */
+    val half: Boolean = false,
 )
 
 /**
@@ -134,8 +142,9 @@ object CoverRules {
  * 덮임 확인. 카메라를 하나씩 열어 밝기 숫자만 재고(미리보기 없음, 저장 없음),
  * 그동안 자이로로 돌린 각도, 중력으로 세운 각도, 조도 센서로 주변 밝기를 같이 본다.
  * 센서 콜백과 [run] 은 모두 메인 스레드에서 돈다. 카메라 프레임만 분석 스레드.
+ * 접는 폰은 앞 카메라를 접은 채로 한 번, 펼친 채로 한 번 본다 ([Folds]). [wide] 는 지금 화면이 펼친 넓은 화면인지.
  */
-class CoverChecker(private val ctx: Context) : SensorEventListener {
+class CoverChecker(private val ctx: Context, private val wide: () -> Boolean) : SensorEventListener {
     private val _ui = MutableStateFlow(CheckUi())
     val ui: StateFlow<CheckUi> = _ui
 
@@ -151,14 +160,31 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
     private var windowOn = false
     val hasLight: Boolean = sm?.getDefaultSensor(Sensor.TYPE_LIGHT) != null
 
-    private class Target(val id: String, val label: String, val front: Boolean, val aperture: Float)
+    /** 힌지마다 각도, 밝기 센서마다 lux (접는 폰은 화면마다 하나씩 있을 수 있어 가장 밝은 쪽을 쓴다) */
+    private val hinges = HashMap<Sensor, Float>()
+    private val lights = HashMap<Sensor, Float>()
+    val foldable: Boolean = !sm?.getSensorList(Sensor.TYPE_HINGE_ANGLE).isNullOrEmpty() ||
+        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
 
+    private class Target(val id: String, val aperture: Float)
+
+    /** 화면에 한 줄로 나오는 것. [pose] 가 있으면 폰이 그 상태일 때만 본다 */
+    private class Step(val label: String, val front: Boolean, val pose: Pose?, val cams: () -> List<Target>)
+
+    private fun pose(): Pose? = Folds.pose(hinges.values.maxOrNull(), wide())
+
+    /** 화면이 다시 보일 때마다 부른다. 쉬는 동안 접었으면 옛 각도가 남아 있을 수 있어 비우고 새로 받는다 */
     fun startSensors() {
         val m = sm ?: return
+        hinges.clear()
+        lights.clear()
         (m.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
             ?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         m.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-        m.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        val light = if (foldable) m.getSensorList(Sensor.TYPE_LIGHT).filter { !it.isWakeUpSensor } else emptyList()
+        light.ifEmpty { listOfNotNull(m.getDefaultSensor(Sensor.TYPE_LIGHT)) }
+            .forEach { m.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        m.getSensorList(Sensor.TYPE_HINGE_ANGLE).forEach { m.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
     fun stopSensors() {
@@ -191,21 +217,25 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
                 lastGyroNs = e.timestamp
             }
             Sensor.TYPE_LIGHT -> {
-                lux = e.values[0]
+                lights[e.sensor] = e.values[0]
+                lux = lights.values.max()
                 if (windowOn) luxMax = max(luxMax, lux)
             }
+            Sensor.TYPE_HINGE_ANGLE -> hinges[e.sensor] = e.values[0]
         }
     }
 
     /** 시작 전 화면에 세움, 주변 밝기를 보여 준다 */
     fun liveTick() {
         if (_ui.value.phase == Phase.RUNNING) return
-        _ui.value = _ui.value.copy(upDeg = upDeg, lux = lux)
+        _ui.value = _ui.value.copy(upDeg = upDeg, lux = lux, twice = twice())
     }
 
     fun reset() {
-        _ui.value = CheckUi(upDeg = upDeg, lux = lux)
+        _ui.value = CheckUi(upDeg = upDeg, lux = lux, twice = twice())
     }
+
+    private fun twice(): Boolean = foldable && Folds.needed(pose() ?: Pose.CLOSED, wide()).size > 1
 
     suspend fun run(owner: LifecycleOwner) {
         val prov = try {
@@ -214,20 +244,42 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
             _ui.value = CheckUi(phase = Phase.DONE, outcome = Outcome.NO_CAMERA)
             return
         }
-        val targets = targets(prov)
-        if (targets.isEmpty()) {
+        _ui.value = CheckUi(phase = Phase.RUNNING, upDeg = upDeg, lux = lux, twice = twice())
+        val steps = steps(prov, if (foldable) settle(owner, null) else null)
+        if (steps.isEmpty()) {
             _ui.value = CheckUi(phase = Phase.DONE, outcome = Outcome.NO_CAMERA)
             return
         }
-        var rows = targets.map { CamRow(it.id, it.label, it.front) }
-        _ui.value = CheckUi(phase = Phase.RUNNING, rows = rows, current = 0, upDeg = upDeg, lux = lux)
+        var rows = steps.mapIndexed { i, s -> CamRow("$i", s.label, s.front) }
+        _ui.value = _ui.value.copy(rows = rows, current = 0)
         val exec = Executors.newSingleThreadExecutor()
+        val fronts = mutableSetOf<String>()
+        val opened = mutableSetOf<String>()
         try {
-            for ((i, t) in targets.withIndex()) {
-                rows = rows.mapIndexed { j, r -> if (j == i) r.copy(verdict = Verdict.LOOKING) else r }
-                _ui.value = _ui.value.copy(rows = rows, current = i, rotDeg = 0f)
-                val st = look(prov, owner, t, exec)
-                val v = st?.let { CoverRules.decide(it) } ?: Verdict.UNSURE
+            for ((i, s) in steps.withIndex()) {
+                var got: Pair<Verdict, Stats?>? = null
+                while (got == null) {
+                    // 접는 폰: 봐야 하는 상태가 될 때까지 기다린다. 보는 사이에 접거나 펼치거나 화면이 꺼지면 그 카메라를 다시 본다
+                    val p = if (foldable) settle(owner, s.pose) else null
+                    val steady = { !foldable || (pose() == p && shown(owner)) }
+                    rows = rows.mapIndexed { j, r -> if (j == i) r.copy(verdict = Verdict.LOOKING) else r }
+                    _ui.value = _ui.value.copy(rows = rows, current = i, rotDeg = 0f)
+                    val seen = mutableListOf<Pair<Verdict, Stats>>()
+                    for (t in s.cams()) {
+                        if (s.front) fronts += t.id
+                        val st = look(prov, owner, t, exec, steady)
+                        if (!steady()) break
+                        if (st != null) {
+                            opened += t.id
+                            seen += CoverRules.decide(st) to st
+                        }
+                    }
+                    if (steady()) {
+                        val v = Folds.worst(seen.map { it.first })
+                        got = v to (seen.firstOrNull { it.first == v } ?: seen.firstOrNull())?.second
+                    }
+                }
+                val (v, st) = checkNotNull(got)
                 rows = rows.mapIndexed { j, r -> if (j == i) r.copy(verdict = v, stats = st) else r }
                 _ui.value = _ui.value.copy(rows = rows)
             }
@@ -236,6 +288,8 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
             runCatching { prov.unbindAll() }
             exec.shutdown()
         }
+        // 있다고는 하는데 한 번도 못 연 앞 카메라가 있으면 다 덮였다고 하지 않는다
+        if (foldable && !opened.containsAll(fronts)) rows = rows + CamRow("missed", "못 연 앞 카메라", true, Verdict.UNSURE)
         val outcome = when {
             rows.all { it.verdict == Verdict.COVERED } -> Outcome.ALL_COVERED
             rows.any { it.verdict == Verdict.OPEN } -> Outcome.SOME_OPEN
@@ -246,7 +300,28 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
         }
         Store.log(ctx, "덮임 확인: $summary")
         if (outcome == Outcome.ALL_COVERED) Sticker.markOn(ctx, "덮임 확인")
-        _ui.value = _ui.value.copy(phase = Phase.DONE, outcome = outcome, current = -1)
+        _ui.value = _ui.value.copy(phase = Phase.DONE, rows = rows, outcome = outcome, current = -1, ask = null, half = false)
+    }
+
+    private fun shown(owner: LifecycleOwner): Boolean = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    /** 폰이 [want] 상태로(없으면 어느 쪽이든) 잠깐 그대로 있을 때까지 기다린다. 접다가 화면이 잠겨도 다시 열면 이어진다 */
+    private suspend fun settle(owner: LifecycleOwner, want: Pose?): Pose {
+        var last: Pose? = null
+        var since = 0L
+        while (true) {
+            val p = pose()
+            val now = SystemClock.elapsedRealtime()
+            if (p == null || p != last || !shown(owner)) {
+                last = p
+                since = now
+            } else if ((want == null || p == want) && now - since >= Folds.STABLE_MS) {
+                _ui.value = _ui.value.copy(ask = null, half = false)
+                return p
+            }
+            _ui.value = _ui.value.copy(ask = want?.takeIf { it != p }, half = p == null, upDeg = upDeg, lux = lux)
+            delay(100L)
+        }
     }
 
     private suspend fun provider(): ProcessCameraProvider = suspendCancellableCoroutine { cont ->
@@ -260,30 +335,43 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
         }, ContextCompat.getMainExecutor(ctx))
     }
 
-    /** 뒤 카메라(기기가 열어 주는 것, 최대 3개)와 앞 카메라 하나 */
-    @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
-    private fun targets(prov: ProcessCameraProvider): List<Target> {
-        val backs = mutableListOf<Target>()
-        val fronts = mutableListOf<Target>()
-        for (info in prov.availableCameraInfos) {
-            val c2 = runCatching { Camera2CameraInfo.from(info) }.getOrNull() ?: continue
-            val id = c2.cameraId
-            val facing = runCatching { c2.getCameraCharacteristic(CameraCharacteristics.LENS_FACING) }.getOrNull()
-            val ap = runCatching { c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.firstOrNull() }
-                .getOrNull() ?: 1.8f
-            when (facing) {
-                CameraCharacteristics.LENS_FACING_BACK -> if (backs.size < 3 && backs.none { it.id == id }) backs += Target(id, "", false, ap)
-                CameraCharacteristics.LENS_FACING_FRONT -> if (fronts.isEmpty()) fronts += Target(id, "앞 카메라", true, ap)
-            }
+    /**
+     * 볼 차례: 뒤 카메라(기기가 열어 주는 것, 최대 3개), 그다음 앞 카메라.
+     * 접는 폰은 지금 상태의 앞 카메라부터 보고, 반대 상태로 바꿔 한 번 더 본다. 삼성은 앞 카메라를 하나로 보여 주면서
+     * 접고 펼칠 때 안에서 바꾸기도 해서, 번호를 믿지 않고 상태마다 그때 있는 앞 카메라를 모두 연다.
+     */
+    private fun steps(prov: ProcessCameraProvider, now: Pose?): List<Step> {
+        val backs = cams(prov, CameraCharacteristics.LENS_FACING_BACK).take(3)
+        val out = backs.mapIndexed { i, t ->
+            Step(if (backs.size == 1) "뒤 카메라" else "뒤 카메라 ${i + 1}", false, null) { listOf(t) }
         }
-        val named = backs.mapIndexed { i, t ->
-            Target(t.id, if (backs.size == 1) "뒤 카메라" else "뒤 카메라 ${i + 1}", false, t.aperture)
+        val fronts = { cams(prov, CameraCharacteristics.LENS_FACING_FRONT) }
+        if (now == null) {
+            // 보통 폰은 앞 카메라 하나가 번호를 여러 개 갖기도 한다. 첫 번째만 본다
+            return if (fronts().isEmpty()) out else out + Step("앞 카메라", true, null) { fronts().take(1) }
         }
-        return named + fronts
+        val need = Folds.needed(now, wide())
+        return out + need.map { Step(if (need.size == 1) "앞 카메라" else it.camera, true, it, fronts) }
     }
 
     @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
-    private suspend fun look(prov: ProcessCameraProvider, owner: LifecycleOwner, t: Target, exec: ExecutorService): Stats? {
+    private fun cams(prov: ProcessCameraProvider, side: Int): List<Target> = prov.availableCameraInfos.mapNotNull { info ->
+        val c2 = runCatching { Camera2CameraInfo.from(info) }.getOrNull() ?: return@mapNotNull null
+        val facing = runCatching { c2.getCameraCharacteristic(CameraCharacteristics.LENS_FACING) }.getOrNull()
+        if (facing != side) return@mapNotNull null
+        val ap = runCatching { c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.firstOrNull() }
+            .getOrNull() ?: 1.8f
+        Target(c2.cameraId, ap)
+    }.distinctBy { it.id }
+
+    @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
+    private suspend fun look(
+        prov: ProcessCameraProvider,
+        owner: LifecycleOwner,
+        t: Target,
+        exec: ExecutorService,
+        steady: () -> Boolean,
+    ): Stats? {
         val frames = FrameAcc()
         val expo = ExposureBox()
         val builder = ImageAnalysis.Builder()
@@ -333,6 +421,7 @@ class CoverChecker(private val ctx: Context) : SensorEventListener {
             val t0 = SystemClock.elapsedRealtime()
             while (true) {
                 delay(100L)
+                if (!steady()) return null
                 val el = SystemClock.elapsedRealtime() - t0
                 _ui.value = _ui.value.copy(rotDeg = rot, liveMean = frames.liveMean, upDeg = upDeg, lux = lux)
                 if (el >= CoverRules.MIN_MS && rot >= CoverRules.ROT_GOAL) break

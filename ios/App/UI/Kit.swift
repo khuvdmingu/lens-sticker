@@ -51,6 +51,9 @@ extension View {
     func label(_ c: Color = Ink.text) -> some View { font(.subheadline.weight(.semibold)).foregroundColor(c) }
     func section() -> some View { font(.footnote.weight(.semibold)).foregroundColor(Ink.faint) }
 
+    /// 넓은 화면(펼친 아이폰 듀오)에서는 줄이 너무 길어지지 않게 가운데 600pt 만 쓴다. 보통 아이폰은 그대로
+    func page() -> some View { frame(maxWidth: 600).frame(maxWidth: .infinity) }
+
     /// 여러 줄 글이 잘리지 않고 왼쪽에 붙게
     func wide() -> some View { frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
 }

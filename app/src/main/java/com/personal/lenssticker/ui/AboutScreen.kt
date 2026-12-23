@@ -33,6 +33,7 @@ fun AboutScreen(onBack: () -> Unit) {
             .background(Ink.Bg)
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
+            .page()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         TopBar("앱 설명", onBack)
@@ -113,6 +114,7 @@ fun AboutScreen(onBack: () -> Unit) {
             VGap(8.dp)
             IconRow("🔄", "돌린 각도", "자이로로 얼마나 돌렸는지 재요.")
             IconRow("📷", "카메라 밝기와 무늬", "앞과 뒤 카메라마다 돌려도 그대로 까만지 봐요.")
+            IconRow("📖", "접는 폰", "앞 카메라가 화면마다 하나씩 있어서 접은 채로 한 번, 펼친 채로 한 번 봐요.")
             IconRow("💡", "주변 밝기", "조도 센서로 잰 밝기와 카메라가 본 밝기를 견줘요.")
             IconRow("🙈", "화면은 안 봐요", "카메라 화면을 띄우지도 저장하지도 않아요.")
         }
