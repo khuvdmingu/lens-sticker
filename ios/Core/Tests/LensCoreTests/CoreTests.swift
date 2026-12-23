@@ -196,6 +196,67 @@ final class CoreTests: XCTestCase {
         XCTAssertNotNil(b.stopReason(walk, at(21, 5, 50)))
     }
 
+    // MARK: 더한 시험 (2026-12-24 검토, 안드로이드 ApproachService 와 같은 기준)
+
+    func test게이트는_정확도와_다가옴을_본다() {
+        let gate = walk.spots[4]
+        // 정확도가 40m 를 넘으면 게이트 바로 위여도 안 알린다 (타워는 너그럽게 잡힘)
+        var a = Approach(at(21, 8))
+        XCTAssertFalse(a.onFix(walk, at(21, 8), lat: gate.lat, lng: 127, acc: 50).contains { $0.spot.kind == .gate })
+        // 정확하고 반경 절반 안이면 바로
+        var b = Approach(at(21, 8))
+        XCTAssertTrue(b.onFix(walk, at(21, 8), lat: gate.lat, lng: 127, acc: 10).contains { $0.spot.kind == .gate })
+        // 반경 안이지만 절반 밖이면 다가오는 중이어야 한다
+        var c = Approach(at(21, 8))
+        XCTAssertFalse(c.onFix(walk, at(21, 8), lat: gate.lat + 0.0002, lng: 127, acc: 10).contains { $0.spot.kind == .gate })
+        var d = Approach(at(21, 8))
+        _ = d.onFix(walk, at(21, 8), lat: gate.lat + 0.0005, lng: 127, acc: 10)
+        XCTAssertTrue(d.onFix(walk, at(21, 8, 0, 20), lat: gate.lat + 0.0002, lng: 127, acc: 10).contains { $0.spot.kind == .gate })
+    }
+
+    func test실내_단계는_앞_알림과_2분_띄운다() {
+        var s = walk
+        let t = at(21, 8)
+        s.stageRound = Plan.roundKey(s, t)
+        s.stages = [.early, .entry, .food]
+        s.stageAt = t
+        let hits = [Approach.Hit(spot: walk.spots[3], reason: "시험")]
+        XCTAssertNil(Approach.choose(s, t.addingTimeInterval(119), hits))
+        XCTAssertEqual(Approach.choose(s, t.addingTimeInterval(121), hits)?.spot.kind, .tower)
+    }
+
+    func test타워가_없으면_게이트_250m_안에_6분째() {
+        let s = with(walk) { $0.spots.remove(at: 3) }
+        var a = Approach(at(21, 8))
+        let lat = s.spots.first { $0.kind == .gate }!.lat + 0.0018
+        for i in 0...36 {
+            let hits = a.onFix(s, at(21, 8).addingTimeInterval(Double(i * 10)), lat: lat, lng: 127, acc: 15)
+            XCTAssertEqual(hits.contains { $0.spot.kind == .gate }, i == 36, "\(i * 10)초")
+        }
+    }
+
+    func test쉬는_날은_보지_않는다() {
+        let t = at(21, 8)
+        let s = with(walk) { $0.restDay = Plan.dayKey(t) }
+        XCTAssertFalse(Rules.shouldWatch(s, t))
+        var a = Approach(t)
+        XCTAssertEqual(a.stopReason(s, t.addingTimeInterval(60)), "")
+        XCTAssertTrue(Rules.shouldWatch(s, at(22, 8)))
+    }
+
+    func test꺼_둔_장소는_건너뛴_단계에_안_들어간다() {
+        let t = at(21, 8)
+        func fire(_ s0: Snap) -> Approach.Fire? {
+            var s = s0
+            s.stageRound = Plan.roundKey(s, t)
+            s.stages = [.early, .entry]
+            s.stageAt = t.addingTimeInterval(-300)
+            return Approach.choose(s, t, [Approach.Hit(spot: s0.spots[3], reason: "시험")])
+        }
+        XCTAssertEqual(fire(walk)?.skipped, [.food])
+        XCTAssertEqual(fire(with(walk) { $0.spots[2].on = false })?.skipped, [])
+    }
+
     // MARK: 배너
 
     func test배너() {
