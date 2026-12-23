@@ -21,6 +21,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .page()
             }
             .background(Ink.bg)
             .navigationTitle("렌즈 스티커")

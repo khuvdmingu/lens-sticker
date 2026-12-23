@@ -93,6 +93,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             .background(Ink.Bg)
             .systemBarsPadding()
             .verticalScroll(scroll)
+            .page()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         TopBar("설정", onBack)

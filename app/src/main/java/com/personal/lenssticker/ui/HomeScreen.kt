@@ -78,6 +78,7 @@ fun HomeScreen(
             .background(Ink.Bg)
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
+            .page()
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         VGap(12.dp)

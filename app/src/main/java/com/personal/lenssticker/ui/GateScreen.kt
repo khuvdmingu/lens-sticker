@@ -60,6 +60,7 @@ fun GateScreen(onBack: () -> Unit) {
             .background(Ink.Bg)
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
+            .page()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         TopBar("경로 전체와 와이파이", onBack)

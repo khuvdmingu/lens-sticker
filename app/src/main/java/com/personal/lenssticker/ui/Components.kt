@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -214,6 +216,9 @@ fun TopBar(title: String, onBack: () -> Unit) {
 fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(Ink.Line))
 }
+
+/** 넓은 화면(펼친 폴더블, 태블릿)에서는 줄이 너무 길어지지 않게 가운데 600dp 만 쓴다. 보통 폰은 그대로 */
+fun Modifier.page(): Modifier = this.wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 600.dp).fillMaxWidth()
 
 /** 조금 흐리게 (못 쓰는 단추) */
 fun Modifier.dim(on: Boolean): Modifier = if (on) this.alpha(0.4f) else this

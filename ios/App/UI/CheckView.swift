@@ -21,6 +21,7 @@ struct CheckView: View {
                 Text("카메라 화면은 띄우지도 저장하지도 않아요. 밝기 숫자만 잠깐 재요. 불이 켜진 밝은 곳에서, 게이트를 지나기 전에 해 주세요.").meta(Ink.faint).wide()
             }
             .padding(16)
+            .page()
         }
         .background(Ink.bg)
         .navigationTitle("덮임 확인")
@@ -54,8 +55,10 @@ struct CheckView: View {
             Text(h.title).title(h.color).wide()
             gap(8)
             Text(h.body).soft().wide()
-            gap(16)
-            if c.phase == .running {
+            if c.ask == nil { gap(16) }
+            if c.ask != nil {
+                EmptyView()
+            } else if c.phase == .running {
                 Text("돌린 각도 \(Int(c.rotDeg))도 / \(Int(CoverRules.rotGoal))도").meta()
                 gap(8)
                 Bar(value: c.rotDeg / CoverRules.rotGoal, color: Ink.primary)
@@ -116,8 +119,15 @@ struct CheckView: View {
     private var headline: (title: String, body: String, color: Color) {
         switch c.phase {
         case .ready:
-            return ("스티커를 붙였으면 폰을 세워 들어 주세요", "시작하면 뒤 카메라부터 하나씩 열어요. 그동안 폰을 천천히 좌우로 돌려 주세요.", Ink.text)
+            return ("스티커를 붙였으면 폰을 세워 들어 주세요", c.twice
+                ? "접는 아이폰은 앞 카메라가 화면마다 하나씩 있어서 접은 채로 한 번, 펼친 채로 한 번 봐요. 접은 채로 시작하면 더 편해요."
+                : "시작하면 뒤 카메라부터 하나씩 열어요. 그동안 폰을 천천히 좌우로 돌려 주세요.", Ink.text)
         case .running:
+            switch c.ask {
+            case .open: return ("이제 아이폰을 펼쳐 주세요", "안쪽 앞 카메라가 남았어요. 펼치면 저절로 이어서 봐요.", Ink.text)
+            case .closed: return ("이제 아이폰을 접어 주세요", "바깥 앞 카메라가 남았어요. 접고 바깥 화면에서 이 앱을 열면 저절로 이어서 봐요.", Ink.text)
+            case nil: break
+            }
             let now = c.rows.indices.contains(c.current) ? c.rows[c.current].label : "카메라"
             return ("천천히 좌우로 돌려 주세요", "\(now) 보는 중이에요. 돌렸는데 화면이 그대로면 덮인 거예요.", Ink.text)
         case .done:

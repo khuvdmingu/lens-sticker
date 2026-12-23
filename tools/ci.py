@@ -9,6 +9,7 @@
   python tools/ci.py wait [sha]      그 커밋 빌드가 끝날 때까지 기다렸다가 결과와 오류 (기본: 지금 HEAD)
   python tools/ci.py log 말 [run_id]       그 말이 든 줄만 (정규식)
   python tools/ci.py files 폴더 [run_id]   보관된 파일(Artifacts)을 폴더에 풀기
+  python tools/ci.py pics 폴더 [run_id]    기록에 글자로 남긴 화면 그림(tools/ios-sim/duo.sh)을 폴더에 풀기
 """
 import json
 import os
@@ -119,6 +120,18 @@ def files(run, folder):
             print(a["name"], *z.namelist(), sep="\n  ")
 
 
+def pics(run, folder):
+    import base64
+    os.makedirs(folder, exist_ok=True)
+    for job in get(run["jobs_url"])["jobs"]:
+        if job["conclusion"] == "skipped":
+            continue
+        for name, data in re.findall(r"@@PIC ([\w.-]+) ([A-Za-z0-9+/=]+)", get(API + "/actions/jobs/%s/logs" % job["id"], raw=True)):
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(base64.b64decode(data))
+            print(name)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "runs"
     arg = sys.argv[2] if len(sys.argv) > 2 else None
@@ -130,9 +143,9 @@ if __name__ == "__main__":
         show(pick(arg))
     elif cmd == "errors":
         errors(pick(arg))
-    elif cmd in ("log", "files"):
+    elif cmd in ("log", "files", "pics"):
         run = pick(sys.argv[3] if len(sys.argv) > 3 else None)
-        grep(run, arg) if cmd == "log" else files(run, arg)
+        {"log": grep, "files": files, "pics": pics}[cmd](run, arg)
     elif cmd == "wait":
         import time
         sha = arg or subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
