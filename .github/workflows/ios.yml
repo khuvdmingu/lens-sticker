@@ -24,6 +24,8 @@ concurrency:
 jobs:
   core:
     name: 규칙 시험
+    # 2026-12-24: 무료 시간이 모자라 main 만 늘 빌드한다. 작업 브랜치는 마지막 커밋 메시지에 [build] 가 있을 때만 돈다 (맥 표시와 태그도 그대로 된다)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build]') || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[mac]') || contains(github.event.head_commit.message, '[sim]') || contains(github.event.head_commit.message, '[duo]') || contains(github.event.head_commit.message, '[ipa]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
