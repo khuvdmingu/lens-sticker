@@ -58,6 +58,9 @@ class ApproachService : Service() {
         private const val WIFI_EVERY_MS = 35_000L
         private const val TICK_MS = 10_000L
 
+        /** 밥 장소는 반경 안에 이만큼 머물러야 들른 걸로 본다 (옆을 지나기만 하는 날은 안 알림) */
+        private const val FOOD_STAY_MS = 60_000L
+
         private val watchingFlow = MutableStateFlow(false)
 
         /** 앱 배너가 지켜보는 '지금 길을 보는 중' */
@@ -98,6 +101,9 @@ class ApproachService : Service() {
     private var bestText = "위치 못 잡음"
     private var bestD = Float.MAX_VALUE
     private val history = ArrayDeque<Pair<Long, Float>>()
+
+    /** 밥 장소마다 반경 안에 처음 들어온 때 (나가면 지운다) */
+    private val foodSince = HashMap<String, Long>()
     private var finished = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -206,6 +212,16 @@ class ApproachService : Service() {
                 Kind.EARLY, Kind.ENTRY -> d <= r && acc <= max(r, 35f)
                 // 건물 안은 GPS 가 흐리니 정확도만큼 너그럽게 본다
                 Kind.FOOD, Kind.TOWER -> d <= r + min(acc, 50f) && acc <= 100f
+            }
+            if (g.kind == Kind.FOOD) {
+                if (!ok) {
+                    foodSince.remove(g.id)
+                    continue
+                }
+                val since = foodSince.getOrPut(g.id) { t }
+                if (t - since < FOOD_STAY_MS) continue
+                hits += g to "${d.toInt()}m, 정확도 ${acc.toInt()}m, ${(t - since) / 1000}초 머묾"
+                continue
             }
             if (ok) hits += g to "${d.toInt()}m, 정확도 ${acc.toInt()}m"
         }

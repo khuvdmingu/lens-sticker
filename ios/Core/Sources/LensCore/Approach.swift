@@ -11,6 +11,8 @@ struct Approach {
     static let gateAfterTowerSec = 2 * 60.0
     static let nearFallbackSec = 6 * 60.0
     static let gateInnerM = 250.0
+    /// 밥 장소는 반경 안에 이만큼 머물러야 들른 걸로 본다 (옆을 지나기만 하는 날은 안 알림)
+    static let foodStaySec = 60.0
 
     struct Hit: Equatable {
         var spot: Spot
@@ -40,6 +42,8 @@ struct Approach {
     private var lastFixAt: Date?
     private var nearGateSec = 0.0
     private var history: [(at: Date, d: Double)] = []
+    /// 밥 장소마다 반경 안에 처음 들어온 때 (나가면 지운다)
+    private var foodSince: [String: Date] = [:]
 
     init(_ now: Date) {
         startedAt = now
@@ -93,6 +97,14 @@ struct Approach {
             case .early, .entry: ok = d <= r && acc <= max(r, 35)
             // 건물 안은 위치가 흐리니 정확도만큼 너그럽게 본다
             case .food, .tower: ok = d <= r + min(acc, 50) && acc <= 100
+            }
+            if g.kind == .food {
+                guard ok else { foodSince[g.id] = nil; continue }
+                let since = foodSince[g.id] ?? now
+                foodSince[g.id] = since
+                guard now.timeIntervalSince(since) >= Approach.foodStaySec else { continue }
+                hits.append(Hit(spot: g, reason: "\(Int(d))m, 정확도 \(Int(acc))m, \(Int(now.timeIntervalSince(since)))초 머묾"))
+                continue
             }
             if ok { hits.append(Hit(spot: g, reason: "\(Int(d))m, 정확도 \(Int(acc))m")) }
         }
