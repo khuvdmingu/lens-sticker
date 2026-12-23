@@ -62,6 +62,7 @@ jobs:
         run: bash tools/ios-sim/duo.sh build/Build/Products/Debug-iphonesimulator/LensSticker.app "$RUNNER_TEMP/shots"
       - name: 화면 보관
         if: always() && (contains(github.event.head_commit.message, '[sim]') || contains(github.event.head_commit.message, '[duo]'))
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: iphone-screens
