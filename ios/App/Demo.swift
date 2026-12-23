@@ -1,5 +1,5 @@
 #if DEBUG
-import UIKit
+import SwiftUI
 import UserNotifications
 
 /// 가상 아이폰에서 화면을 찍고 길 알림을 시험할 때만 쓴다.
@@ -11,6 +11,11 @@ enum Demo {
         if !Store.shared.snap.spots.contains(where: { $0.name == "시험 역" }) { seed(mode) }
         switch d.string(forKey: "screen") {
         case "spot": Nav.shared.edit = Nav.Edit(spot: Store.shared.snap.spots.first { $0.kind == .food })
+        case "widget":
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                showWidgets()
+            }
         case let s?: Nav.shared.path = Nav.Screen(rawValue: s).map { [$0] } ?? []
         default: break
         }
@@ -45,6 +50,16 @@ enum Demo {
         if mode == "armed" { Sticker.markOff("사진", front: false, back: true) }
     }
 
+    /// 위젯을 홈 화면에 놓는 일은 시험 도구로 못 해서, 같은 그림을 상태마다 앱 화면에 늘어놓는다
+    @MainActor
+    private static func showWidgets() {
+        guard #available(iOS 17.0, *) else { return }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let vc = UIHostingController(rootView: WidgetSheet())
+        vc.modalPresentationStyle = .fullScreen
+        scene?.windows.first?.rootViewController?.present(vc, animated: false)
+    }
+
     private static func scroll(to y: Double) {
         func find(_ v: UIView) -> UIScrollView? {
             if let s = v as? UIScrollView, s.contentSize.height > s.bounds.height { return s }
@@ -63,6 +78,58 @@ enum Demo {
             for l in await PhotoScanner.shared.diagnose(3) { Store.shared.log("점검: \(l)") }
             for n in await UNUserNotificationCenter.current().deliveredNotifications() { Store.shared.log("점검: 온 알림 \(n.request.content.title)") }
         }
+    }
+}
+
+/// 작은 것(158x158)과 가로로 긴 것(338x158). 요즘 아이폰에서 가장 좁은 크기다
+@available(iOS 17.0, *)
+private struct WidgetSheet: View {
+    private struct Case: Identifiable {
+        let id: Int
+        let live: Live
+        let armed: Bool
+    }
+
+    private var cases: [Case] {
+        let names: [(String, Kind)] = [("시험 역", .early), ("시험 입구", .entry), ("시험 식당", .food), ("시험 타워", .tower), ("시험 게이트", .gate)]
+        // 2026-12-21 은 월요일
+        func at(_ h: Int, _ m: Int = 0) -> Date { Plan.cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: h, minute: m)) ?? Date() }
+        func one(_ now: Date, armed: Bool = true, photos: Bool = true, problem: String? = nil, watching: Bool = false, dead: Bool = false, _ f: (inout Snap) -> Void = { _ in }) -> (Live, Bool) {
+            var s = Snap()
+            s.armed = armed
+            s.spots = names.map { Spot(name: $0.0, lat: 0, lng: 0, kind: $0.1) }
+            f(&s)
+            return (Glance(s, photos: photos, problem: problem, watching: watching, expires: dead ? now : nil).live(now), armed && !dead)
+        }
+        let all = [
+            one(at(20), armed: false), one(at(20)), one(at(8)),
+            one(at(8), watching: true) { $0.holdDay = Plan.dayKey(at(8)); $0.stageRound = Plan.roundKey($0, at(8)); $0.stages = [.early] },
+            one(at(9)) { $0.remindedRound = Plan.roundKey($0, at(9)) },
+            one(at(9)) { $0.restDay = Plan.dayKey(at(9)) },
+            one(at(9), problem: "위치 권한이 모자라요"), one(at(9), armed: false, photos: false), one(at(9), dead: true),
+        ]
+        return all.enumerated().map { Case(id: $0.offset, live: $0.element.0, armed: $0.element.1) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], alignment: .leading, spacing: 12) {
+                    ForEach(cases) { tile($0, false) }
+                }
+                ForEach(cases) { tile($0, true) }
+            }
+            .padding(16)
+        }
+        .background(Color.black)
+    }
+
+    private func tile(_ c: Case, _ wide: Bool) -> some View {
+        StateView(live: c.live, armed: c.armed, wide: wide)
+            .padding(16)
+            .frame(width: wide ? 338 : 158, height: 158)
+            .background(StateView.ground(c.live.kind))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 #endif

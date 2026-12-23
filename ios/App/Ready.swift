@@ -16,15 +16,12 @@ final class Ready: ObservableObject {
     @Published private(set) var refreshOn = true
     private(set) var locationAsked = false
     private(set) var notifyAsked = false
+    /// 알림 권한까지 다 읽었나
+    private(set) var loaded = false
     private let lm = CLLocationManager()
 
     /// 무료 계정이면 설치하고 7일 뒤. 가상 아이폰에는 없다
-    let expires: Date? = {
-        guard let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let d = try? Data(contentsOf: u),
-              let a = d.range(of: Data("<?xml".utf8)), let b = d.range(of: Data("</plist>".utf8)),
-              let p = try? PropertyListSerialization.propertyList(from: d[a.lowerBound..<b.upperBound], format: nil) as? [String: Any] else { return nil }
-        return p["ExpirationDate"] as? Date
-    }()
+    let expires = Profile.expires
 
     private init() { refresh() }
 
@@ -51,6 +48,8 @@ final class Ready: ObservableObject {
                 self.notifyAsked = s.authorizationStatus != .notDetermined
                 if ok, !self.notify, let e = self.expires { Reminder.shared.expiry(e) }
                 self.notify = ok
+                self.loaded = true
+                WidgetSync.soon()
             }
         }
     }

@@ -44,7 +44,7 @@ echo "Device 메뉴: $(menu 'get name of menu items of menu 1 of menu bar item "
 
 # 보관함이 가득 차 있어도 볼 수 있게 작은 그림을 기록에 글자로 남긴다 (가짜 장소만 나오는 시험 화면). python tools/ci.py pics 폴더
 shots() { # $1 = 이름 앞말
-  for x in home:0 home:700 settings:0 spot:0 check:0 about:0; do
+  for x in home:0 home:700 settings:0 spot:0 check:0 about:0 widget:0 widget:700 widget:1500; do
     xcrun simctl launch "$DEV" $ID -demo armed -screen "${x%:*}" -scroll "${x#*:}" >/dev/null || fail "앱이 안 열려요"
     sleep 4
     for d in $IDS; do
@@ -60,4 +60,10 @@ for m in Fold Unfold "Toggle Fold" Close Open "Fold Device" "Unfold Device"; do
   R=$(menu "click menu item \"$m\" of menu 1 of menu bar item \"Device\" of menu bar 1") || continue
   echo "메뉴 '$m': $R"; sleep 5; shots after; break
 done
+# 위젯: 앱에 들어 있나, 아이폰이 불러 봤나, 앱이 함께 쓰는 칸에 상태를 적었나 (가짜 장소만 있다)
+find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | grep . || fail "위젯이 앱에 없어요"
+GROUP=$(xcrun simctl get_app_container "$DEV" $ID groups | awk '/lenssticker/{print $NF}')
+[ -s "$GROUP/glance.json" ] || fail "앱이 위젯에 상태를 안 건넸어요"
+python3 -c 'import json, sys; g = json.load(open(sys.argv[1])); s = g["snap"]; print("위젯에 건넨 것: 뗌", s["armed"], "장소", len(s["spots"]), "좌표 지움", all(x["lat"] == 0 and x["lng"] == 0 for x in s["spots"]), "기록", len(s["log"]))' "$GROUP/glance.json"
+xcrun simctl spawn "$DEV" log show --style compact --last 10m --predicate 'process == "LensStickerWidget" OR (process == "chronod" AND eventMessage CONTAINS "lenssticker")' 2>/dev/null | cut -c1-220 | head -25
 ls "$OUT" | grep -q now || fail "화면을 하나도 못 찍었어요"

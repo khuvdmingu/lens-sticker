@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions opts: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Reminder.shared.begin()
         DefaultRoute.applyIfNeeded()
+        WidgetSync.takeDone()
         #if DEBUG
         Demo.apply()
         #endif
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// 앱을 열 때마다: 새 사진을 보고, 지켜볼 지점과 설치 기한 알림을 맞춘다
     static func refresh() {
+        WidgetSync.takeDone()
         Ready.shared.refresh()
         PhotoScanner.shared.begin()
         RouteWatcher.shared.sync()

@@ -61,8 +61,8 @@ struct Live: Equatable {
     var title: String
     var sub: String
 
-    /// `photos` 사진을 다 볼 수 있나, `problem` 권한처럼 알림을 막는 것
-    static func of(_ s: Snap, _ now: Date, photos: Bool, problem: String?, watching: Bool) -> Live {
+    /// `photos` 사진을 다 볼 수 있나, `problem` 권한처럼 알림을 막는 것, `fix` 막혔을 때 할 일
+    static func of(_ s: Snap, _ now: Date, photos: Bool, problem: String?, watching: Bool, fix: String = "아래 준비 목록을 봐 주세요") -> Live {
         guard s.armed else {
             if !photos {
                 return Live(kind: .problem, emoji: "⚠️", word: "꺼짐, 확인 필요", title: "사진을 못 봐서 뗀 걸 몰라요", sub: "사진 접근을 '전체 접근 허용'으로 바꿔 주세요")
@@ -71,7 +71,7 @@ struct Live: Equatable {
         }
         let why = s.spots.isEmpty ? "회사 가는 길이 없어요" : !s.spots.contains(where: \.on) ? "켜 둔 장소가 없어요" : problem
         if let why {
-            return Live(kind: .problem, emoji: "⚠️", word: "켜짐, 확인 필요", title: "뗐지만 알림이 못 가요", sub: "\(why). 아래 준비 목록을 봐 주세요")
+            return Live(kind: .problem, emoji: "⚠️", word: "켜짐, 확인 필요", title: "뗐지만 알림이 못 가요", sub: "\(why). \(fix)")
         }
         if Rules.reminded(s, now) {
             return Live(kind: .alert, emoji: "🚨", word: "붙여 주세요", title: "마지막 장소까지 알렸어요", sub: "붙였으면 ✅ 붙였어요를 눌러 꺼요")

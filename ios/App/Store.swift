@@ -31,6 +31,7 @@ final class Store: ObservableObject {
         f(&s)
         guard s != snap else { return }
         snap = s
+        WidgetSync.soon()
         guard canSave, let d = try? JSONEncoder().encode(s) else { return }
         // 잠긴 화면에서도 쓸 수 있어야 한다
         try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

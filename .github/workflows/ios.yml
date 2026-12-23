@@ -40,7 +40,7 @@ jobs:
     needs: core
     if: (contains(github.event.head_commit.message, '[mac]') || contains(github.event.head_commit.message, '[sim]') || contains(github.event.head_commit.message, '[duo]')) && !startsWith(github.ref, 'refs/tags/')
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: 가상 아이폰용으로 컴파일
@@ -103,6 +103,7 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/LensSticker.app
           test -s "$APP/route.json" || { echo "::error::회사 기본 경로가 앱에 안 들어갔어요"; exit 1; }
+          test -x "$APP/PlugIns/LensStickerWidget.appex/LensStickerWidget" || { echo "::error::위젯이 앱에 안 들어갔어요"; exit 1; }
           echo "칩: $(lipo -archs "$APP/LensSticker")  판: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"

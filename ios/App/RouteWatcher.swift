@@ -13,7 +13,7 @@ final class RouteWatcher: NSObject, ObservableObject, CLLocationManagerDelegate 
     /// 아이폰은 앱 하나에 지점을 20곳까지만 맡아 준다
     private static let regionMax = 20
 
-    @Published private(set) var watching = false
+    @Published private(set) var watching = false { didSet { WidgetSync.soon() } }
     private let lm = CLLocationManager()
     private var approach: Approach?
     private var timer: Timer?
@@ -110,6 +110,7 @@ final class RouteWatcher: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func tick() {
         let now = Date()
+        WidgetSync.takeDone()
         guard approach != nil else { return }
         if let f = Approach.gateFallback(Store.shared.snap, now) {
             fire(f, now)

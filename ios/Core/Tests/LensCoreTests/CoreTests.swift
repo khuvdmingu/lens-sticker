@@ -212,6 +212,35 @@ final class CoreTests: XCTestCase {
 
     // MARK: 사진
 
+    func test위젯에_건네는_것() throws {
+        var s = with(base) { $0.log = [LogLine(at: at(21, 7), text: "기록")]; $0.photoSince = at(21, 7) }
+        let g = Glance(s, photos: true, problem: nil, watching: true, expires: nil)
+        XCTAssertTrue(g.snap.log.isEmpty)
+        XCTAssertTrue(g.snap.spots.allSatisfy { $0.lat == 0 && $0.lng == 0 && $0.accM == 0 })
+        XCTAssertEqual(try JSONDecoder().decode(Glance.self, from: JSONEncoder().encode(g)), g)
+        // '보는 중'은 시간 안에서만
+        XCTAssertEqual(g.live(at(21, 8)).kind, .watching)
+        XCTAssertEqual(g.live(at(21, 13)).kind, .on)
+        // 막혔으면 앱을 열라고 하고, 붙어 있으면 권한 때문에 달라지지 않는다
+        XCTAssertEqual(Glance(s, photos: true, problem: "알림이 꺼져 있어요", watching: false, expires: nil).live(at(21, 8)).sub, "알림이 꺼져 있어요. 앱을 열어 주세요")
+        s.armed = false
+        XCTAssertEqual(Glance(s, photos: true, problem: "알림이 꺼져 있어요", watching: false, expires: nil), Glance(s, photos: true, problem: nil, watching: false, expires: nil))
+    }
+
+    func test위젯이_저절로_바뀌는_때() {
+        let g = Glance(base, photos: true, problem: nil, watching: false, expires: nil)
+        XCTAssertEqual(Array(g.changes(after: at(21, 8)).prefix(4)), [at(21, 12), at(22, 0), at(22, 4, 45), at(22, 5)])
+        XCTAssertEqual(g.live(at(21, 20)).sub, "내일 오전 5시부터 회사 가는 길에 알려요")
+        XCTAssertEqual(g.live(at(22, 0)).sub, "오늘 오전 5시부터 회사 가는 길에 알려요")
+        // 주말에는 자정만 남는다
+        XCTAssertEqual(g.changes(after: at(26, 9)), [at(27, 0), at(28, 0), at(28, 4, 45), at(28, 5), at(28, 12)])
+        // 설치 기한이 지나면 멈췄다고 알린다. 며칠 뒤여도 미리 넣어 둔다
+        let short = Glance(base, photos: true, problem: nil, watching: false, expires: at(21, 10))
+        XCTAssertEqual(short.changes(after: at(21, 8)), [at(21, 10)])
+        XCTAssertEqual(short.live(at(21, 10)).kind, .problem)
+        XCTAssertEqual(Glance(base, photos: true, problem: nil, watching: false, expires: at(31, 9)).changes(after: at(21, 8)).last, at(31, 9))
+    }
+
     func test카메라로_찍은_것만_센다() {
         let shot = PhotoFacts(filename: "IMG_0001.HEIC", readable: true, make: "Apple", lens: "iPhone 17 back dual wide camera 5.96mm f/1.6")
         XCTAssertEqual(PhotoRules.judge(shot).side, .back)
