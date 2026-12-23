@@ -4,7 +4,8 @@
 #   [duo] 가상 아이폰 듀오에서 화면만   [duo][widget] 그중 위젯 그림만 (빠르다)
 #   ios-v0.1.1 같은 태그를 올리면 설치 파일을 만들어 Releases 에 올린다:  git tag ios-v0.1.1 && git push origin ios-v0.1.1
 # 맥이 모자라면 15분쯤 뒤에 시작도 못 하고 끝난다. 그때만 두 번 더 신청한다 (app2, app3, ipa2, ipa3).
-# 결과가 failure 로도 cancelled 로도 와서, 첫 단계가 남기는 started 로 시작했는지 가린다.
+# 이때 GitHub 는 실행이 취소된 것으로 쳐서 !cancelled() 로는 이어지지 않는다. 그래서 always() 로 두고, 첫 단계가 남기는 started 로 시작했는지 가린다.
+# 그 탓에 맥을 기다리는 중에 새로 올리면 앞 신청이 한동안 남는다.
 # 맥은 Xcode 27.1 이 든 xcode-27 을 쓴다. 옛 Xcode 로 만들면 아이폰 듀오에서 화면을 다 못 쓴다.
 # 설치 파일에는 회사 기본 경로가 들어간다 (같은 회사 사람에게만 준다, 2026-12-22 결정).
 name: iPhone
@@ -82,7 +83,7 @@ jobs:
 
   app2:
     needs: app
-    if: ${{ !cancelled() && (needs.app.result == 'failure' || needs.app.result == 'cancelled') && needs.app.outputs.started != 'yes' }}
+    if: ${{ always() && needs.app.result != 'success' && needs.app.result != 'skipped' && needs.app.outputs.started != 'yes' }}
     name: 컴파일 (두 번째 신청)
     runs-on: xcode-27
     timeout-minutes: 25
@@ -91,7 +92,7 @@ jobs:
 
   app3:
     needs: app2
-    if: ${{ !cancelled() && (needs.app2.result == 'failure' || needs.app2.result == 'cancelled') && needs.app2.outputs.started != 'yes' }}
+    if: ${{ always() && needs.app2.result != 'success' && needs.app2.result != 'skipped' && needs.app2.outputs.started != 'yes' }}
     name: 컴파일 (세 번째 신청)
     runs-on: xcode-27
     timeout-minutes: 25
@@ -113,12 +114,16 @@ jobs:
         run: echo started=yes >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - name: 판 번호
+        env:
+          MSG: ${{ github.event.head_commit.message }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then
             VER="${GITHUB_REF_NAME#ios-v}"
             [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::태그는 ios-v0.1.1 모양이어야 해요"; exit 1; }
           else
-            VER="0.0.${{ github.run_number }}"
+            # 커밋 메시지에 '판 0.1.3' 이 있으면 그 번호로. 폰에 깔린 것보다 낮으면 덮어 설치가 안 될 수 있다
+            VER=$(grep -oE '판 [0-9]+\.[0-9]+\.[0-9]+' <<< "$MSG" | head -1 | cut -d' ' -f2 || true)
+            VER="${VER:-0.0.${{ github.run_number }}}"
           fi
           echo "VER=$VER" >> "$GITHUB_ENV"
           echo "판 $VER"
@@ -158,9 +163,18 @@ jobs:
             --notes "커밋 ${GITHUB_SHA::7} 기준 아이폰 설치 파일이에요. 서명이 없어서 SideStore 로 깔아요 (docs/나눠주기.md). 회사 기본 경로가 들어 있으니 같은 회사 사람에게만 줘요." \
             --latest=false
 
+  mac:
+    name: 맥 배정 결과
+    needs: [app, ipa]
+    if: ${{ always() && (needs.app.outputs.started != 'yes' && needs.app.result != 'skipped' || needs.ipa.outputs.started != 'yes' && needs.ipa.result != 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "::notice::컴파일 ${{ needs.app.result }} (시작 ${{ needs.app.outputs.started || '못 함' }}), 설치 파일 ${{ needs.ipa.result }} (시작 ${{ needs.ipa.outputs.started || '못 함' }})"
+
   ipa2:
     needs: ipa
-    if: ${{ !cancelled() && (needs.ipa.result == 'failure' || needs.ipa.result == 'cancelled') && needs.ipa.outputs.started != 'yes' }}
+    if: ${{ always() && needs.ipa.result != 'success' && needs.ipa.result != 'skipped' && needs.ipa.outputs.started != 'yes' }}
     name: 설치 파일 (두 번째 신청)
     runs-on: xcode-27
     timeout-minutes: 20
@@ -171,7 +185,7 @@ jobs:
 
   ipa3:
     needs: ipa2
-    if: ${{ !cancelled() && (needs.ipa2.result == 'failure' || needs.ipa2.result == 'cancelled') && needs.ipa2.outputs.started != 'yes' }}
+    if: ${{ always() && needs.ipa2.result != 'success' && needs.ipa2.result != 'skipped' && needs.ipa2.outputs.started != 'yes' }}
     name: 설치 파일 (세 번째 신청)
     runs-on: xcode-27
     timeout-minutes: 20
