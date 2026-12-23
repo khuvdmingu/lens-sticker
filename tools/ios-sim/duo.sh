@@ -1,6 +1,7 @@
 #!/bin/bash
 # 가상 아이폰 듀오에서 화면을 찍는다 (Actions 의 맥에서만). 가상 아이폰에는 카메라가 없어 덮임 확인은 못 해 본다.
 #   duo.sh <앱> <결과 폴더>
+#   SCREENS="widget:0 widget:1" 처럼 주면 그 화면만, WIDTH=1398 이면 바깥 화면만 찍는다 (한 장에 40초쯤 걸린다)
 set -uo pipefail
 APP=$1 OUT=$2 ID=com.khuvdmingu.lenssticker
 mkdir -p "$OUT"
@@ -44,10 +45,11 @@ echo "Device 메뉴: $(menu 'get name of menu items of menu 1 of menu bar item "
 
 # 보관함이 가득 차 있어도 볼 수 있게 작은 그림을 기록에 글자로 남긴다 (가짜 장소만 나오는 시험 화면). python tools/ci.py pics 폴더
 shots() { # $1 = 이름 앞말
-  for x in home:0 home:700 settings:0 spot:0 check:0 about:0 widget:0 widget:700 widget:1500; do
+  for x in ${SCREENS:-home:0 home:700 settings:0 spot:0 check:0 about:0 widget:0 widget:1 widget:2 widget:3}; do
     xcrun simctl launch "$DEV" $ID -demo armed -screen "${x%:*}" -scroll "${x#*:}" >/dev/null || fail "앱이 안 열려요"
     sleep 4
     for d in $IDS; do
+      [ -z "${WIDTH:-}" ] || [ "${d#*:}" = "$WIDTH" ] || continue
       n="$1-${x/:/-}-${d#*:}"
       xcrun simctl io "$DEV" screenshot --display="${d%:*}" "$OUT/$n.png" >/dev/null 2>&1 || { echo "$n 못 찍음"; continue; }
       sips -Z 900 -s format jpeg -s formatOptions 45 "$OUT/$n.png" --out /tmp/p.jpg >/dev/null && echo "@@PIC $n.jpg $(base64 -i /tmp/p.jpg | tr -d '\n')"

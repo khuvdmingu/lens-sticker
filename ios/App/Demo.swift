@@ -81,7 +81,8 @@ enum Demo {
     }
 }
 
-/// 작은 것(158x158)과 가로로 긴 것(338x158). 요즘 아이폰에서 가장 좁은 크기다
+/// 작은 것(158x158)과 가로로 긴 것(338x158). 요즘 아이폰에서 가장 좁은 크기다.
+/// `-scroll 0` 은 작은 것 여덟, 1에서 3은 긴 것 셋씩, 3에는 마지막 작은 것도 나온다
 @available(iOS 17.0, *)
 private struct WidgetSheet: View {
     private struct Case: Identifiable {
@@ -112,15 +113,19 @@ private struct WidgetSheet: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], alignment: .leading, spacing: 12) {
-                    ForEach(cases) { tile($0, false) }
+        let page = UserDefaults.standard.integer(forKey: "scroll")
+        VStack(alignment: .leading, spacing: 8) {
+            if page == 0 {
+                LazyVGrid(columns: [GridItem(.fixed(158), spacing: 8), GridItem(.fixed(158))], alignment: .leading, spacing: 8) {
+                    ForEach(cases.prefix(8)) { tile($0, false) }
                 }
-                ForEach(cases) { tile($0, true) }
+            } else {
+                ForEach(cases.dropFirst((page - 1) * 3).prefix(3)) { tile($0, true) }
+                if page == 3 { ForEach(cases.suffix(1)) { tile($0, false) } }
             }
-            .padding(16)
         }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.black)
     }
 

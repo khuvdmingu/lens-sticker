@@ -1,7 +1,7 @@
 # 아이폰판 확인과 설치 파일. 내 아이폰은 맥북의 Xcode 로(docs/아이폰-설치.md), 나눠 줄 때는 SideStore 로(docs/나눠주기.md).
 # 규칙 시험은 값싼 리눅스에서 늘 돌고, 값이 비싼 맥은 아래 표시가 있을 때만 돈다. main 합치기 커밋에는 넣지 않는다.
 #   [mac] 컴파일만   [sim] 컴파일하고 가상 아이폰에서 화면과 길 알림 확인   [ipa] 설치 파일을 만들어 Artifacts 에 3일
-#   [duo] 가상 아이폰 듀오에서 화면만
+#   [duo] 가상 아이폰 듀오에서 화면만   [duo][widget] 그중 위젯 그림만 (빠르다)
 #   ios-v0.1.1 같은 태그를 올리면 설치 파일을 만들어 Releases 에 올린다:  git tag ios-v0.1.1 && git push origin ios-v0.1.1
 # 맥은 Xcode 27.1 이 든 xcode-27 을 쓴다. 옛 Xcode 로 만들면 아이폰 듀오에서 화면을 다 못 쓴다.
 # 설치 파일에는 회사 기본 경로가 들어간다 (같은 회사 사람에게만 준다, 2026-12-22 결정).
@@ -61,6 +61,9 @@ jobs:
         run: bash tools/ios-sim/run.sh build/Build/Products/Debug-iphonesimulator/LensSticker.app "$RUNNER_TEMP/shots"
       - name: 아이폰 듀오 화면 보기
         if: contains(github.event.head_commit.message, '[duo]')
+        env:
+          SCREENS: ${{ contains(github.event.head_commit.message, '[widget]') && 'widget:1 widget:2 widget:3' || '' }}
+          WIDTH: ${{ contains(github.event.head_commit.message, '[widget]') && '1398' || '' }}
         run: bash tools/ios-sim/duo.sh build/Build/Products/Debug-iphonesimulator/LensSticker.app "$RUNNER_TEMP/shots"
       - name: 화면 보관
         if: always() && (contains(github.event.head_commit.message, '[sim]') || contains(github.event.head_commit.message, '[duo]'))
