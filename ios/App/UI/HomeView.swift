@@ -246,6 +246,8 @@ private struct RouteCard: View {
     private func find() {
         guard Ready.shared.when else {
             meText = "위치 권한을 먼저 허용해 주세요."
+            // 그 자리에서 묻는다 (이미 거절했으면 설정으로 보낸다)
+            Ready.shared.askLocation()
             return
         }
         meText = "위치를 찾는 중이에요"

@@ -6,6 +6,8 @@ import UserNotifications
 final class Reminder: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Reminder()
     private static let main = "remind", again = "again", armedId = "armed"
+    /// 알림 미리 보기. 진짜 단계 알림("remind")을 덮거나 그 진동을 끊지 않게 따로 둔다
+    private static let previewId = "preview"
     private static let gapSec = 3.0
     private let center = UNUserNotificationCenter.current()
     private var burst: Task<Void, Never>?
@@ -85,7 +87,13 @@ final class Reminder: NSObject, UNUserNotificationCenterDelegate {
         w.body += "\n(미리 보기예요)"
         let c = content(w, "")
         c.badge = nil
-        buzz(c, times: Words.buzz(kind, strong: s.strong))
+        let times = Words.buzz(kind, strong: s.strong)
+        Task { @MainActor in
+            for i in 0..<times {
+                if i > 0 { try? await Task.sleep(nanoseconds: UInt64(Self.gapSec * 1e9)) }
+                post(Self.previewId, c)
+            }
+        }
     }
 
     /// 뗀 걸로 알았을 때 조용한 알림 (진동 없음)

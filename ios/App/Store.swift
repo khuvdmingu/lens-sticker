@@ -99,7 +99,8 @@ enum DefaultRoute {
     }
 
     static func reset() {
-        guard let f = load() else { return }
+        // 회사 밖에 나눠 주려고 기본 경로를 비운 판이면 되돌리기가 장소를 전부 지우므로 하지 않는다
+        guard let f = load(), !f.spots.isEmpty else { return }
         Store.shared.edit {
             $0.spots = f.spots
             $0.routeVer = f.ver
