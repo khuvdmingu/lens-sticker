@@ -113,6 +113,8 @@ fun GateScreen(onBack: () -> Unit) {
             }
         }
 
+        // 회사 밖에 나눠 주려고 기본 경로를 비운 판이면 되돌리기가 경로를 전부 지우므로 숨긴다
+        if (DefaultRoute.gates(0L).isNotEmpty()) {
         VGap(12.dp)
         CardBox {
             Txt("🏢 회사 기본 경로", Type.Title)
@@ -128,6 +130,7 @@ fun GateScreen(onBack: () -> Unit) {
                     onBack()
                 }
             }
+        }
         }
         VGap(24.dp)
     }
@@ -220,7 +223,7 @@ private fun CheckHereCard(app: Context) {
             val levels = WifiPrint.levels(WifiPrint.pick(raw, s0.wifiKey))
             val fix = rec.average()
             val out = mutableListOf<String>()
-            out += if (fix == null) "📡 GPS 를 못 잡았어요" else "📡 GPS 정확도 ${fix.acc.toInt()}m"
+            out += if (fix == null) "📡 GPS를 못 잡았어요" else "📡 GPS 정확도 ${fix.acc.toInt()}m"
             if (s0.wifiKey.isNotBlank()) {
                 out += if (comp.isEmpty()) "📶 회사 와이파이가 안 보여요" else "📶 회사 와이파이 ${comp.size}개 (가장 센 것 ${comp.maxOf { it.level }}dBm)"
             }
@@ -238,7 +241,7 @@ private fun CheckHereCard(app: Context) {
             lines = out
             verdict = when {
                 best != null -> "지금이라면: ${best!!.first.kind.emoji} ${best!!.first.name} (와이파이로)"
-                gpsIn != null -> "지금이라면: ${gpsIn!!.kind.emoji} ${gpsIn!!.name} (GPS 로)"
+                gpsIn != null -> "지금이라면: ${gpsIn!!.kind.emoji} ${gpsIn!!.name} (GPS로)"
                 comp.size >= 2 -> "지금이라면: 회사 건물 안 (회사 와이파이로)"
                 else -> "지금이라면: 어느 지점도 아니에요"
             }
