@@ -284,7 +284,10 @@ private fun parseRoute(text: String): RouteText {
         }
         if (parts.size < 3) return fail("${n}번째 줄: '|'로 종류, 이름, 좌표를 나눠 주세요.")
         val kind = Kind.find(parts[0]) ?: return fail("${n}번째 줄: 종류를 모르겠어요 (미리, 입구, 밥, 타워, 게이트).")
-        val name = parts[1].ifEmpty { defaultName(kind) }
+        // 같은 종류에 같은 이름이 또 있으면 '타워 2'처럼 붙인다 (장소는 종류와 이름으로 찾아서, 겹치면 하나만 고쳐지고 하나만 알림)
+        val base = parts[1].replace('\n', ' ').ifEmpty { defaultName(kind) }
+        val name = generateSequence(1) { it + 1 }.map { k -> if (k == 1) base else "$base $k" }
+            .first { cand -> out.none { it.kind == kind && it.name == cand } }
         val ll = parseLatLng(parts[2]) ?: return fail("${n}번째 줄: 좌표를 모르겠어요.")
         val r = parts.getOrNull(3)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         out += Gate(name, ll.first, ll.second, 0f, emptyList(), now, kind, r.coerceIn(0, 3000))

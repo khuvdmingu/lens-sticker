@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
+import java.time.LocalDateTime
 
 /** 와이파이 하나 (접속하지 않고 보이는 것만 적는다) */
 data class Ap(val bssid: String, val rssi: Int)
@@ -232,6 +233,8 @@ object Store {
     fun arm(ctx: Context, front: Boolean, back: Boolean, why: String, at: Long): Boolean {
         val p = prefs(ctx)
         val was = p.getBoolean(K_ARMED, false)
+        // 붙였어요를 누르기 전에 찍은 사진이 늦게 들어와도 다시 켜지 않는다 (사진 감지 작업은 몇 초에서 몇 분 늦게 돈다)
+        if (!was && at <= p.getLong(K_CLEARED_AT, 0L)) return false
         val f = (was && p.getBoolean(K_FRONT, false)) || front
         val b = (was && p.getBoolean(K_BACK, false)) || back
         p.edit().apply {
@@ -300,16 +303,32 @@ object Store {
         log(ctx, if (k.isEmpty()) "📶 회사 와이파이 이름을 지웠어요" else "📶 '$k'${Rules.iGa(k)} 들어간 와이파이를 회사 것으로 봐요")
     }
 
+    /**
+     * 시간대나 장소를 바꾼 뒤 부른다. 지금 차례가 같은 때를 가리키면 '다 알렸어요'와 '알린 단계' 기록을 새 이름표로 옮긴다
+     * ([Plan.carry]). 그러지 않으면 설정을 바꾼 순간 끝난 차례가 처음부터 다시 울린다
+     */
+    private fun carryRound(ctx: Context, before: Snap) {
+        val now = LocalDateTime.now()
+        val key = Plan.carry(before, snap(ctx), now) ?: return
+        val old = Plan.roundKey(before, now)
+        val e = prefs(ctx).edit()
+        if (before.remindedDay == old) e.putString(K_REMINDED, key)
+        if (before.stageDay == old) e.putString(K_STAGE_DAY, key)
+        e.apply()
+    }
+
     // ---- 경로 지점 ----
 
     /** 장소를 저장한다. [oldId] 가 있으면 그 자리를 고치고, 없으면 더한다. 자리가 없으면 false */
     @Synchronized
     fun saveGate(ctx: Context, oldId: String?, g: Gate): Boolean {
-        val list = snap(ctx).gates.toMutableList()
+        val before = snap(ctx)
+        val list = before.gates.toMutableList()
         val i = list.indexOfFirst { it.id == (oldId ?: g.id) }
         if (i < 0 && list.size >= GATE_MAX) return false
         if (i >= 0) list[i] = g else list += g
         prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
+        carryRound(ctx, before)
         val how = if (i >= 0) "고쳤어요" else "더했어요"
         log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} $how (${if (g.on) "켜짐" else "꺼짐"}, 와이파이 ${g.wifi.size}개)")
         return true
@@ -318,8 +337,10 @@ object Store {
     /** 장소 하나를 켜거나 끈다 */
     @Synchronized
     fun setGateOn(ctx: Context, id: String, on: Boolean) {
-        val list = snap(ctx).gates.map { if (it.id == id) it.copy(on = on) else it }
+        val before = snap(ctx)
+        val list = before.gates.map { if (it.id == id) it.copy(on = on) else it }
         prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
+        carryRound(ctx, before)
     }
 
     /** 경로를 직접 고쳤나. 고쳤으면 기본 경로 판이 올라도 덮어쓰지 않는다 */
@@ -330,30 +351,42 @@ object Store {
     /** 경로를 통째로 바꾼다 (한 번에 붙여넣기) */
     @Synchronized
     fun replaceRoute(ctx: Context, list: List<Gate>) {
+        val before = snap(ctx)
         prefs(ctx).edit().putString(K_GATES, encodeGates(list.take(GATE_MAX))).apply()
+        carryRound(ctx, before)
         log(ctx, "경로를 한 번에 넣었어요 (${list.size}곳)")
     }
 
     @Synchronized
     fun removeGate(ctx: Context, id: String) {
-        val list = snap(ctx).gates.toMutableList()
+        val before = snap(ctx)
+        val list = before.gates.toMutableList()
         val g = list.firstOrNull { it.id == id } ?: return
         list.remove(g)
         prefs(ctx).edit().putString(K_GATES, encodeGates(list)).putBoolean(K_ROUTE_EDITED, true).apply()
+        carryRound(ctx, before)
         log(ctx, "${g.kind.emoji} '${g.name}'${Rules.eulReul(g.name)} 지웠어요")
     }
 
     fun setAlert(ctx: Context, m: Int) = prefs(ctx).edit().putInt(K_ALERT, m).apply()
 
     /** 요일은 적어도 하나 남긴다 */
+    @Synchronized
     fun setDays(ctx: Context, days: Set<DayOfWeek>) {
-        if (days.isNotEmpty()) prefs(ctx).edit().putString(K_DAYS, Plan.encodeDays(days)).apply()
+        if (days.isEmpty()) return
+        val before = snap(ctx)
+        prefs(ctx).edit().putString(K_DAYS, Plan.encodeDays(days)).apply()
+        carryRound(ctx, before)
     }
 
     /** 시간대는 적어도 하나 남긴다 */
+    @Synchronized
     fun setSpans(ctx: Context, spans: List<Span>) {
         val ok = spans.filter { it.ok }.sortedBy { it.from }
-        if (ok.isNotEmpty()) prefs(ctx).edit().putString(K_SPANS, Plan.encodeSpans(ok)).apply()
+        if (ok.isEmpty()) return
+        val before = snap(ctx)
+        prefs(ctx).edit().putString(K_SPANS, Plan.encodeSpans(ok)).apply()
+        carryRound(ctx, before)
     }
 
     // ---- 사진 커서, 울타리 표시 (화면에 안 보이는 값) ----

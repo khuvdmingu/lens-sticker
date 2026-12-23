@@ -119,6 +119,11 @@ object PhotoScanner {
         }
         if (maxAdded != cursor0) Store.setMediaCursor(ctx, maxAdded)
         Store.setMediaSeen(ctx, MediaSeen.encode(MediaSeen.prune(seen, maxAdded)))
+        // 붙였어요를 누르기 전에 찍은 것은 세지 않는다 (사진 감지 작업이 늦게 돌아도 막 붙인 걸 다시 켜지 않게)
+        val late = found.count { it.at <= s.clearedAt } + asks.count { it.at <= s.clearedAt }
+        found.removeAll { it.at <= s.clearedAt }
+        asks.removeAll { it.at <= s.clearedAt }
+        if (late > 0) Store.log(ctx, "붙였어요를 누르기 전에 찍은 사진 ${late}장은 넘겼어요")
         if (found.isEmpty() && asks.isNotEmpty()) {
             // 다른 사진으로 이미 뗌이 되면 물을 필요가 없다. 물을 때는 까만 것들을 한 알림으로
             val first = asks.minBy { it.at }

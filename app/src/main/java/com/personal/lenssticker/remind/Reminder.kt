@@ -41,6 +41,9 @@ object Reminder {
     const val ID_LIVE = 13
     const val ID_DARK = 14
 
+    /** 알림 미리 보기. 진짜 단계 알림(ID_REMIND)과 그 단추를 덮지 않게 따로 둔다 */
+    const val ID_TEST = 15
+
     /** 똑똑 뚜우, 두 번 (약 3초) */
     val PATTERN = longArrayOf(0, 160, 110, 160, 110, 620, 480, 160, 110, 160, 110, 620)
 
@@ -265,7 +268,7 @@ object Reminder {
             .setAutoCancel(true)
             .setTimeoutAfter(60_000L)
             .build()
-        NotificationManagerCompat.from(ctx).notify(ID_REMIND, n)
+        NotificationManagerCompat.from(ctx).notify(ID_TEST, n)
     }
 
     /** 붙음이 되면 알림과 한 번 더 울림을 지운다 */

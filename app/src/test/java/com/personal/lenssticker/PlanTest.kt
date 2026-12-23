@@ -92,6 +92,23 @@ class PlanTest {
     }
 
     @Test
+    fun 시간을_바꿔도_끝난_차례는_그대로() {
+        val now = at(21, 9, 30)
+        // 5시에서 12시를 6시에서 10시로 바꾸면 같은 때라 새 이름표로 옮긴다
+        val after = base.copy(spans = listOf(Span(360, 600)))
+        assertNotEquals(Plan.roundKey(base, now), Plan.roundKey(after, now))
+        assertEquals(Plan.roundKey(after, now), Plan.carry(base, after, now))
+        // 이름표가 같으면 옮길 것이 없다
+        assertNull(Plan.carry(base, base.copy(alertM = 90), now))
+        // 아침 차례가 끝난 뒤 낮 시간대를 새로 더하면 다른 차례라 옮기지 않는다
+        val noon = at(21, 12, 30)
+        val lunchToo = base.copy(spans = listOf(Span(300, 720), Span(750, 840)))
+        assertNull(Plan.carry(base, lunchToo, noon))
+        // 시간대가 없는 날이면 옮기지 않는다
+        assertNull(Plan.carry(base, base.copy(gates = emptyList()), now))
+    }
+
+    @Test
     fun 다음에_깨어날_때() {
         assertEquals(at(21, 4, 45), Plan.nextBoundary(base, at(21, 0)))
         assertEquals(at(21, 12), Plan.nextBoundary(base, at(21, 8)))
