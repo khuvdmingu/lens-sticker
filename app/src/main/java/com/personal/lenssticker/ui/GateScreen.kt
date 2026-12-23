@@ -115,22 +115,22 @@ fun GateScreen(onBack: () -> Unit) {
 
         // 회사 밖에 나눠 주려고 기본 경로를 비운 판이면 되돌리기가 경로를 전부 지우므로 숨긴다
         if (DefaultRoute.gates(0L).isNotEmpty()) {
-        VGap(12.dp)
-        CardBox {
-            Txt("🏢 회사 기본 경로", Type.Title)
-            VGap(8.dp)
-            Txt("처음 열 때 들어간 회사 경로 ${DefaultRoute.gates(0L).size}곳과 회사 와이파이로 되돌려요. 더한 장소, 현장 기록, 장소마다 정한 시간은 지워져요.", Type.Soft)
             VGap(12.dp)
-            PillButton(if (resetAsk) "한 번 더 누르면 되돌려요" else "회사 기본 경로로 되돌리기", Modifier.fillMaxWidth()) {
-                if (!resetAsk) {
-                    resetAsk = true
-                } else {
-                    DefaultRoute.reset(app)
-                    Sticker.rearm(app)
-                    onBack()
+            CardBox {
+                Txt("🏢 회사 기본 경로", Type.Title)
+                VGap(8.dp)
+                Txt("처음 열 때 들어간 회사 경로 ${DefaultRoute.gates(0L).size}곳과 회사 와이파이로 되돌려요. 더한 장소, 현장 기록, 장소마다 정한 시간은 지워져요.", Type.Soft)
+                VGap(12.dp)
+                PillButton(if (resetAsk) "한 번 더 누르면 되돌려요" else "회사 기본 경로로 되돌리기", Modifier.fillMaxWidth()) {
+                    if (!resetAsk) {
+                        resetAsk = true
+                    } else {
+                        DefaultRoute.reset(app)
+                        Sticker.rearm(app)
+                        onBack()
+                    }
                 }
             }
-        }
         }
         VGap(24.dp)
     }
