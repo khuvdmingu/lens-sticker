@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   apk:
+    # 2026-12-24: 무료 시간이 모자라 main 만 늘 빌드한다. 작업 브랜치는 마지막 커밋 메시지에 [build] 가 있을 때만 돈다
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
