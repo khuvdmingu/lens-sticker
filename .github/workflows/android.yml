@@ -60,6 +60,8 @@ jobs:
 
       - name: Artifacts 에 보관
         uses: actions/upload-artifact@v4
+        # 계정의 Artifacts 저장 공간이 차면 여기서만 실패한다. 컴파일과 시험은 앞에서 끝났으니 빌드를 빨갛게 만들지 않는다
+        continue-on-error: true
         with:
           name: lens-sticker-${{ github.run_number }}
           path: ${{ runner.temp }}/lens-sticker.apk
