@@ -145,6 +145,7 @@ object Store {
     private const val K_REMINDED = "reminded_day"
     private const val K_LOG = "log"
     private const val K_MEDIA = "media_cursor"
+    private const val K_MEDIA_SEEN = "media_seen"
     private const val K_FENCE = "fence_on"
     private const val K_FENCE_SIG = "fence_sig"
     private const val K_STAGE_DAY = "stage_day"
@@ -361,6 +362,11 @@ object Store {
     fun mediaCursor(ctx: Context): Long = prefs(ctx).getLong(K_MEDIA, -1L)
 
     fun setMediaCursor(ctx: Context, sec: Long) = prefs(ctx).edit().putLong(K_MEDIA, sec).apply()
+
+    /** 최근에 본 사진의 _ID 와 DATE_ADDED ([com.personal.lenssticker.detect.MediaSeen]). 아직 적은 적이 없으면 null */
+    fun mediaSeen(ctx: Context): String? = prefs(ctx).getString(K_MEDIA_SEEN, null)
+
+    fun setMediaSeen(ctx: Context, s: String) = prefs(ctx).edit().putString(K_MEDIA_SEEN, s).apply()
 
     /** 처음 켰을 때 지금부터 들어오는 사진만 보게 한다 (옛 사진으로 뗌이 되지 않게) */
     fun initMediaCursor(ctx: Context) {

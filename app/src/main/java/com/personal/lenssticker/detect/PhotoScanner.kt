@@ -87,12 +87,17 @@ object PhotoScanner {
         val s = Store.snap(ctx)
         // 이미 앞뒤 둘 다 뗌이면 사진을 열어 볼 필요가 없다 (커서만 옮긴다)
         val needLook = !(s.armed && s.front && s.back)
+        // 커서 2분 앞까지 다시 훑고 이미 본 것은 건너뛴다 (같은 초에 들어온 사진, 늦게 저장이 끝난 사진을 놓치지 않게)
+        val seenText = Store.mediaSeen(ctx)
+        val seen = MediaSeen.decode(seenText ?: "").toMutableMap()
+        val lower = MediaSeen.lower(cursor0, seenText != null)
         var maxAdded = cursor0
         val found = mutableListOf<Found>()
         val asks = mutableListOf<Found>()
 
         if (canReadImages(ctx)) {
-            maxAdded = max(maxAdded, query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
+            maxAdded = max(maxAdded, query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, lower) { id, added, taken, path, owner ->
+                if (seen.put(id, added) != null) return@query
                 if (needLook && nowSec - added < 2 * 3600) {
                     val v = judgeImage(ctx, s, id, added, taken, path, owner)
                     v.log?.let { Store.log(ctx, it) }
@@ -102,7 +107,8 @@ object PhotoScanner {
             })
         }
         if (canReadVideos(ctx)) {
-            maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor0) { id, added, taken, path, owner ->
+            maxAdded = max(maxAdded, query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, lower) { id, added, taken, path, owner ->
+                if (seen.put(id, added) != null) return@query
                 if (needLook) {
                     val v = judgeVideo(ctx, s, id, added, taken, path, owner)
                     v.log?.let { Store.log(ctx, it) }
@@ -112,6 +118,7 @@ object PhotoScanner {
             })
         }
         if (maxAdded != cursor0) Store.setMediaCursor(ctx, maxAdded)
+        Store.setMediaSeen(ctx, MediaSeen.encode(MediaSeen.prune(seen, maxAdded)))
         if (found.isEmpty() && asks.isNotEmpty()) {
             // 다른 사진으로 이미 뗌이 되면 물을 필요가 없다. 물을 때는 까만 것들을 한 알림으로
             val first = asks.minBy { it.at }
