@@ -16,8 +16,8 @@ final class Ready: ObservableObject {
     @Published private(set) var refreshOn = true
     private(set) var locationAsked = false
     private(set) var notifyAsked = false
-    /// 알림 권한까지 다 읽었나
-    private(set) var loaded = false
+    /// 알림 권한까지 다 읽었나. 조금 늦게 와서, 그 전에는 알림이 꺼졌다고 하지 않는다
+    @Published private(set) var loaded = false
     private let lm = CLLocationManager()
 
     /// 무료 계정이면 설치하고 7일 뒤. 가상 아이폰에는 없다
@@ -30,7 +30,7 @@ final class Ready: ObservableObject {
     /// 뗐는데 알림을 막는 것
     var problem: String? {
         if !always || !precise { return "위치 권한이 모자라요" }
-        if !notify { return "알림이 꺼져 있어요" }
+        if loaded, !notify { return "알림이 꺼져 있어요" }
         return nil
     }
 

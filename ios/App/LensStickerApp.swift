@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         RouteWatcher.shared.begin()
         PhotoScanner.shared.begin()
+        WidgetSync.soon()
         return true
     }
 

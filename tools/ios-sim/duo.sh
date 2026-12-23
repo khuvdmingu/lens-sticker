@@ -65,7 +65,14 @@ done
 # 위젯: 앱에 들어 있나, 아이폰이 불러 봤나, 앱이 함께 쓰는 칸에 상태를 적었나 (가짜 장소만 있다)
 find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | grep . || fail "위젯이 앱에 없어요"
 GROUP=$(xcrun simctl get_app_container "$DEV" $ID groups | awk '/lenssticker/{print $NF}')
-[ -s "$GROUP/glance.json" ] || fail "앱이 위젯에 상태를 안 건넸어요"
-python3 -c 'import json, sys; g = json.load(open(sys.argv[1])); s = g["snap"]; print("위젯에 건넨 것: 뗌", s["armed"], "장소", len(s["spots"]), "좌표 지움", all(x["lat"] == 0 and x["lng"] == 0 for x in s["spots"]), "기록", len(s["log"]))' "$GROUP/glance.json"
+[ -d "$GROUP" ] || fail "함께 쓰는 칸이 없어요: $(xcrun simctl get_app_container "$DEV" $ID groups 2>&1 | head -3 | tr '\n' ' ')"
+echo "앞에서 건넨 것: $(ls "$GROUP" | tr '\n' ' ')"
+rm -f "$GROUP/glance.json"
+T=$(date +%s)
+xcrun simctl launch "$DEV" $ID -demo armed >/dev/null
+for i in $(seq 60); do [ -s "$GROUP/glance.json" ] && break; sleep 0.5; done
+[ -s "$GROUP/glance.json" ] || fail "앱이 위젯에 상태를 안 건넸어요. 칸에 있는 것: $(ls "$GROUP" | tr '\n' ' ')"
+echo "::notice::앱을 연 지 $(($(date +%s) - T))초 만에 위젯에 건넸어요"
+python3 -c 'import json, sys; g = json.load(open(sys.argv[1])); s = g["snap"]; print("::notice::위젯에 건넨 것: 뗌", s["armed"], "장소", len(s["spots"]), "좌표 지움", all(x["lat"] == 0 and x["lng"] == 0 for x in s["spots"]), "기록", len(s["log"]))' "$GROUP/glance.json"
 xcrun simctl spawn "$DEV" log show --style compact --last 10m --predicate 'process == "LensStickerWidget" OR (process == "chronod" AND eventMessage CONTAINS "lenssticker")' 2>/dev/null | cut -c1-220 | head -25
 ls "$OUT" | grep -q now || fail "화면을 하나도 못 찍었어요"

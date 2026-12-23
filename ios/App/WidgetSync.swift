@@ -6,7 +6,7 @@ enum WidgetSync {
     private static var last = WidgetLink.read()
     private static var queued = false
 
-    /// 여러 곳이 한꺼번에 바꿔도 한 번만 건넨다
+    /// 여러 곳이 한꺼번에 바꿔도 한 번만 건넨다. 뒤에서 깨어난 앱은 몇 초 만에 다시 멈출 수 있어서 권한을 기다리지 않는다
     static func soon() {
         guard !queued else { return }
         queued = true
@@ -18,8 +18,6 @@ enum WidgetSync {
 
     static func now() {
         let s = Store.shared.snap, r = Ready.shared
-        // 알림 권한은 조금 늦게 알 수 있다. 뗀 상태에서 그 전에 건네면 '확인 필요'가 잠깐 보인다
-        guard r.loaded || !s.armed else { return }
         let g = Glance(s, photos: r.photos == .full, problem: r.problem, watching: RouteWatcher.shared.watching, expires: Profile.expires)
         guard g != last, WidgetLink.write(g) else { return }
         last = g
