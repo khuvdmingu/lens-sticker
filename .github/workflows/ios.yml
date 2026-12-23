@@ -3,6 +3,7 @@
 #   [mac] 컴파일만   [sim] 컴파일하고 가상 아이폰에서 화면과 길 알림 확인   [ipa] 설치 파일을 만들어 Artifacts 에 3일
 #   [duo] 가상 아이폰 듀오에서 화면만   [duo][widget] 그중 위젯 그림만 (빠르다)
 #   ios-v0.1.1 같은 태그를 올리면 설치 파일을 만들어 Releases 에 올린다:  git tag ios-v0.1.1 && git push origin ios-v0.1.1
+# 맥이 모자라면 15분쯤 뒤에 시작도 못 하고 취소된다. 그때만 두 번 더 신청한다 (app2, app3, ipa2, ipa3).
 # 맥은 Xcode 27.1 이 든 xcode-27 을 쓴다. 옛 Xcode 로 만들면 아이폰 듀오에서 화면을 다 못 쓴다.
 # 설치 파일에는 회사 기본 경로가 들어간다 (같은 회사 사람에게만 준다, 2026-12-22 결정).
 name: iPhone
@@ -41,7 +42,7 @@ jobs:
     if: (contains(github.event.head_commit.message, '[mac]') || contains(github.event.head_commit.message, '[sim]') || contains(github.event.head_commit.message, '[duo]')) && !startsWith(github.ref, 'refs/tags/')
     runs-on: xcode-27
     timeout-minutes: 25
-    steps:
+    steps: &app_steps
       - uses: actions/checkout@v4
       - name: 가상 아이폰용으로 컴파일
         run: |
@@ -74,6 +75,22 @@ jobs:
           path: ${{ runner.temp }}/shots
           retention-days: 3
 
+  app2:
+    needs: app
+    if: ${{ !cancelled() && needs.app.result == 'cancelled' }}
+    name: 컴파일 (두 번째 신청)
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps: *app_steps
+
+  app3:
+    needs: app2
+    if: ${{ !cancelled() && needs.app2.result == 'cancelled' }}
+    name: 컴파일 (세 번째 신청)
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps: *app_steps
+
   ipa:
     name: 설치 파일
     needs: core
@@ -82,7 +99,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-    steps:
+    steps: &ipa_steps
       - uses: actions/checkout@v4
       - name: 판 번호
         run: |
@@ -129,3 +146,23 @@ jobs:
             --title "렌즈 스티커 아이폰 $VER" \
             --notes "커밋 ${GITHUB_SHA::7} 기준 아이폰 설치 파일이에요. 서명이 없어서 SideStore 로 깔아요 (docs/나눠주기.md). 회사 기본 경로가 들어 있으니 같은 회사 사람에게만 줘요." \
             --latest=false
+
+  ipa2:
+    needs: ipa
+    if: ${{ !cancelled() && needs.ipa.result == 'cancelled' }}
+    name: 설치 파일 (두 번째 신청)
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps: *ipa_steps
+
+  ipa3:
+    needs: ipa2
+    if: ${{ !cancelled() && needs.ipa2.result == 'cancelled' }}
+    name: 설치 파일 (세 번째 신청)
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps: *ipa_steps
