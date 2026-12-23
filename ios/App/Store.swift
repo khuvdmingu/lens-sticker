@@ -29,6 +29,8 @@ final class Store: ObservableObject {
     func edit(_ f: (inout Snap) -> Void) {
         var s = snap
         f(&s)
+        // 시간대나 장소를 바꿔도 끝난 차례가 다시 울리지 않게 (Plan.carried)
+        s = Plan.carried(snap, s, Date())
         guard s != snap else { return }
         snap = s
         guard canSave, let d = try? JSONEncoder().encode(s) else { return }

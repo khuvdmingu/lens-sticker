@@ -257,6 +257,24 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(fire(with(walk) { $0.spots[2].on = false })?.skipped, [])
     }
 
+    func test시간을_바꿔도_끝난_차례는_그대로() {
+        let now = at(21, 9, 30)
+        var done = base
+        done.remindedRound = Plan.roundKey(done, now)
+        done.stageRound = done.remindedRound
+        done.stages = [.early, .tower, .gate]
+        let after = with(done) { $0.spans = [Span(360, 600)] }
+        XCTAssertNotEqual(Plan.roundKey(done, now), Plan.roundKey(after, now))
+        let c = Plan.carried(done, after, now)
+        XCTAssertTrue(Rules.reminded(c, now))
+        XCTAssertEqual(Rules.stagesNow(c, now), [.early, .tower, .gate])
+        // 아침이 끝난 뒤 낮 시간대를 새로 더하면 다른 차례라 옮기지 않는다
+        let noon = at(21, 12, 30)
+        let lunch = with(done) { $0.spans = [Span(300, 720), Span(750, 840)] }
+        XCTAssertNil(Plan.carry(done, lunch, noon))
+        XCTAssertEqual(Plan.carried(done, with(done) { $0.alertM = 90 }, now), with(done) { $0.alertM = 90 })
+    }
+
     // MARK: 배너
 
     func test배너() {
