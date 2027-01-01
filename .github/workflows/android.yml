@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   apk:
+    # 2026-12-24: 무료 시간이 모자라 main 만 늘 빌드한다. 작업 브랜치는 마지막 커밋 메시지에 [build] 가 있을 때만 돈다
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,10 +60,11 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/lens-sticker.apk"
           fi
 
-      - name: Artifacts 에 보관
-        uses: actions/upload-artifact@v4
-        # 계정의 Artifacts 저장 공간이 차면 여기서만 실패한다. 컴파일과 시험은 앞에서 끝났으니 빌드를 빨갛게 만들지 않는다
+      # 보관함(계정 전체가 같이 씀)이 가득 차도 빌드는 통과시킨다. main 은 Releases 에 있으니 넣지 않는다
+      - name: Artifacts 에 보관 (브랜치)
+        if: github.ref != 'refs/heads/main'
         continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: lens-sticker-${{ github.run_number }}
           path: ${{ runner.temp }}/lens-sticker.apk
