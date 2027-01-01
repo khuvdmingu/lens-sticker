@@ -111,11 +111,12 @@ final class RouteWatcher: NSObject, ObservableObject, CLLocationManagerDelegate 
     private func tick() {
         let now = Date()
         guard approach != nil else { return }
-        if let f = Approach.gateFallback(Store.shared.snap, now) {
-            fire(f, now)
+        // 멈출 때를 먼저 본다 (안드로이드 ApproachService 의 watchdog 과 같은 순서). 50분이 지난 뒤에 게이트 알림이 가지 않게
+        if let why = approach?.stopReason(Store.shared.snap, now) {
+            stop(why)
             return
         }
-        if let why = approach?.stopReason(Store.shared.snap, now) { stop(why) }
+        if let f = Approach.gateFallback(Store.shared.snap, now) { fire(f, now) }
     }
 
     private func fire(_ f: Approach.Fire, _ now: Date) {

@@ -114,19 +114,22 @@ fun GateScreen(onBack: () -> Unit) {
             }
         }
 
-        VGap(12.dp)
-        CardBox {
-            Txt("🏢 회사 기본 경로", Type.Title)
-            VGap(8.dp)
-            Txt("처음 열 때 들어간 회사 경로 ${DefaultRoute.gates(0L).size}곳과 회사 와이파이로 되돌려요. 더한 장소, 현장 기록, 장소마다 정한 시간은 지워져요.", Type.Soft)
+        // 회사 밖에 나눠 주려고 기본 경로를 비운 판이면 되돌리기가 경로를 전부 지우므로 숨긴다
+        if (DefaultRoute.gates(0L).isNotEmpty()) {
             VGap(12.dp)
-            PillButton(if (resetAsk) "한 번 더 누르면 되돌려요" else "회사 기본 경로로 되돌리기", Modifier.fillMaxWidth()) {
-                if (!resetAsk) {
-                    resetAsk = true
-                } else {
-                    DefaultRoute.reset(app)
-                    Sticker.rearm(app)
-                    onBack()
+            CardBox {
+                Txt("🏢 회사 기본 경로", Type.Title)
+                VGap(8.dp)
+                Txt("처음 열 때 들어간 회사 경로 ${DefaultRoute.gates(0L).size}곳과 회사 와이파이로 되돌려요. 더한 장소, 현장 기록, 장소마다 정한 시간은 지워져요.", Type.Soft)
+                VGap(12.dp)
+                PillButton(if (resetAsk) "한 번 더 누르면 되돌려요" else "회사 기본 경로로 되돌리기", Modifier.fillMaxWidth()) {
+                    if (!resetAsk) {
+                        resetAsk = true
+                    } else {
+                        DefaultRoute.reset(app)
+                        Sticker.rearm(app)
+                        onBack()
+                    }
                 }
             }
         }
@@ -221,7 +224,7 @@ private fun CheckHereCard(app: Context) {
             val levels = WifiPrint.levels(WifiPrint.pick(raw, s0.wifiKey))
             val fix = rec.average()
             val out = mutableListOf<String>()
-            out += if (fix == null) "📡 GPS 를 못 잡았어요" else "📡 GPS 정확도 ${fix.acc.toInt()}m"
+            out += if (fix == null) "📡 GPS를 못 잡았어요" else "📡 GPS 정확도 ${fix.acc.toInt()}m"
             if (s0.wifiKey.isNotBlank()) {
                 out += if (comp.isEmpty()) "📶 회사 와이파이가 안 보여요" else "📶 회사 와이파이 ${comp.size}개 (가장 센 것 ${comp.maxOf { it.level }}dBm)"
             }
@@ -239,7 +242,7 @@ private fun CheckHereCard(app: Context) {
             lines = out
             verdict = when {
                 best != null -> "지금이라면: ${best!!.first.kind.emoji} ${best!!.first.name} (와이파이로)"
-                gpsIn != null -> "지금이라면: ${gpsIn!!.kind.emoji} ${gpsIn!!.name} (GPS 로)"
+                gpsIn != null -> "지금이라면: ${gpsIn!!.kind.emoji} ${gpsIn!!.name} (GPS로)"
                 comp.size >= 2 -> "지금이라면: 회사 건물 안 (회사 와이파이로)"
                 else -> "지금이라면: 어느 지점도 아니에요"
             }
@@ -285,7 +288,10 @@ private fun parseRoute(text: String): RouteText {
         }
         if (parts.size < 3) return fail("${n}번째 줄: '|'로 종류, 이름, 좌표를 나눠 주세요.")
         val kind = Kind.find(parts[0]) ?: return fail("${n}번째 줄: 종류를 모르겠어요 (미리, 입구, 밥, 타워, 게이트).")
-        val name = parts[1].ifEmpty { defaultName(kind) }
+        // 같은 종류에 같은 이름이 또 있으면 '타워 2'처럼 붙인다 (장소는 종류와 이름으로 찾아서, 겹치면 하나만 고쳐지고 하나만 알림)
+        val base = parts[1].replace('\n', ' ').ifEmpty { defaultName(kind) }
+        val name = generateSequence(1) { it + 1 }.map { k -> if (k == 1) base else "$base $k" }
+            .first { cand -> out.none { it.kind == kind && it.name == cand } }
         val ll = parseLatLng(parts[2]) ?: return fail("${n}번째 줄: 좌표를 모르겠어요.")
         val r = parts.getOrNull(3)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         out += Gate(name, ll.first, ll.second, 0f, emptyList(), now, kind, r.coerceIn(0, 3000))

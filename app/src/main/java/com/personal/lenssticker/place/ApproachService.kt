@@ -54,7 +54,8 @@ class ApproachService : Service() {
         private const val GATE_AFTER_TOWER_MS = 2 * 60_000L
         private const val GATE_AFTER_TOWER_WIFI_MS = 5 * 60_000L
         private const val NEAR_FALLBACK_MS = 6 * 60_000L
-        private const val WIFI_EVERY_MS = 30_000L
+        // 안드로이드는 앞에 떠 있는 앱도 와이파이 검색을 2분에 4번까지만 받는다. 30초면 경계라 가끔 거절돼서 조금 띄운다
+        private const val WIFI_EVERY_MS = 35_000L
         private const val TICK_MS = 10_000L
 
         private val watchingFlow = MutableStateFlow(false)
@@ -142,6 +143,8 @@ class ApproachService : Service() {
             .setWaitForAccurateLocation(false)
             // 예전에 잡아 둔 위치를 다시 받지 않는다
             .setMaxUpdateAgeMillis(0L)
+            // 서비스가 어떻게든 안 멈춰도 GPS 는 준비 15분 + 50분 + 여유 뒤에 스스로 끊기게 (배터리 안전장치)
+            .setDurationMillis(MAX_MS + 20 * 60_000L)
             .build()
         val cb = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {

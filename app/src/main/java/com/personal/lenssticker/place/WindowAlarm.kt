@@ -43,6 +43,23 @@ class WindowAlarm : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        /**
+         * 폰 위치를 껐다 켜서 울타리가 지워졌거나 못 걸었을 때, 10분 뒤 한 번 더 맞춰 본다 (시간 경계 알람과 다른 번호).
+         * 알림 시간 안에서만 걸고, 그때도 못 걸면 다시 10분 뒤
+         */
+        fun retrySoon(ctx: Context) {
+            val app = ctx.applicationContext
+            if (!Rules.shouldWatch(Store.snap(app))) return
+            val am = app.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(
+                app,
+                22,
+                Intent(app, WindowAlarm::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 10 * 60_000L, pi)
+        }
+
         fun schedule(ctx: Context) {
             val app = ctx.applicationContext
             val am = app.getSystemService(AlarmManager::class.java) ?: return

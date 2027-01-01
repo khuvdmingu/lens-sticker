@@ -56,10 +56,10 @@ object GatePlace {
         try {
             if (!want) {
                 client.removeGeofences(pending(app))
-                if (wasOn) {
-                    Store.setFenceOn(app, false)
-                    Store.log(app, "경로 울타리를 껐어요")
-                }
+                // 켜기 요청이 아직 안 끝났어도(wasOn 이 아직 false) 표시를 지워, 늦게 온 성공이 '켜짐'만 남기지 않게 한다
+                Store.setFenceOn(app, false)
+                Store.setFenceSig(app, "")
+                if (wasOn) Store.log(app, "경로 울타리를 껐어요")
                 return
             }
             // 오늘 이미 같은 울타리를 걸어 뒀으면 건드리지 않는다. 다시 넣으면 앱을 열 때마다 정밀 위치가 켜지고(배터리),
@@ -85,6 +85,13 @@ object GatePlace {
             val add = {
                 client.addGeofences(req, pending(app))
                     .addOnSuccessListener {
+                        // 그사이 붙였거나 시간이 끝나 끄기가 먼저 돌았으면 방금 건 울타리를 다시 지운다
+                        if (!Rules.shouldWatch(Store.snap(app))) {
+                            client.removeGeofences(pending(app))
+                            Store.setFenceOn(app, false)
+                            Store.setFenceSig(app, "")
+                            return@addOnSuccessListener
+                        }
                         if (!wasOn) Store.log(app, "경로 울타리를 켰어요 (${spots.size}곳)")
                         Store.setFenceSig(app, sig)
                         Store.setFenceOn(app, true)
@@ -92,6 +99,8 @@ object GatePlace {
                     .addOnFailureListener { e ->
                         Store.setFenceOn(app, false)
                         Store.log(app, "울타리를 못 켰어요: ${e.message ?: e.javaClass.simpleName}")
+                        // 폰 위치가 꺼져 있던 때 등. 10분 뒤 다시 걸어 본다
+                        WindowAlarm.retrySoon(app)
                     }
             }
             if (wasOn) {

@@ -1,0 +1,78 @@
+diff --git a/app/src/main/java/com/personal/lenssticker/place/ApproachService.kt b/app/src/main/java/com/personal/lenssticker/place/ApproachService.kt
+index 63d03f8..097b7ba 100644
+--- a/app/src/main/java/com/personal/lenssticker/place/ApproachService.kt
++++ b/app/src/main/java/com/personal/lenssticker/place/ApproachService.kt
+@@ -58,6 +58,9 @@ class ApproachService : Service() {
+         private const val WIFI_EVERY_MS = 35_000L
+         private const val TICK_MS = 10_000L
+ 
++        /** 밥 장소는 반경 안에 이만큼 머물러야 들른 걸로 본다 (옆을 지나기만 하는 날은 안 알림) */
++        private const val FOOD_STAY_MS = 60_000L
++
+         private val watchingFlow = MutableStateFlow(false)
+ 
+         /** 앱 배너가 지켜보는 '지금 길을 보는 중' */
+@@ -98,6 +101,9 @@ class ApproachService : Service() {
+     private var bestText = "위치 못 잡음"
+     private var bestD = Float.MAX_VALUE
+     private val history = ArrayDeque<Pair<Long, Float>>()
++
++    /** 밥 장소마다 반경 안에 처음 들어온 때 (나가면 지운다) */
++    private val foodSince = HashMap<String, Long>()
+     private var finished = false
+ 
+     override fun onBind(intent: Intent?): IBinder? = null
+@@ -207,6 +213,16 @@ class ApproachService : Service() {
+                 // 건물 안은 GPS 가 흐리니 정확도만큼 너그럽게 본다
+                 Kind.FOOD, Kind.TOWER -> d <= r + min(acc, 50f) && acc <= 100f
+             }
++            if (g.kind == Kind.FOOD) {
++                if (!ok) {
++                    foodSince.remove(g.id)
++                    continue
++                }
++                val since = foodSince.getOrPut(g.id) { t }
++                if (t - since < FOOD_STAY_MS) continue
++                hits += g to "${d.toInt()}m, 정확도 ${acc.toInt()}m, ${(t - since) / 1000}초 머묾"
++                continue
++            }
+             if (ok) hits += g to "${d.toInt()}m, 정확도 ${acc.toInt()}m"
+         }
+         // 타워 지점이 없을 때만: 게이트 250m 안에 6분째면 알린다 (예전 방식)
+diff --git a/ios/Core/Sources/LensCore/Approach.swift b/ios/Core/Sources/LensCore/Approach.swift
+index 9480cc7..394faf3 100644
+--- a/ios/Core/Sources/LensCore/Approach.swift
++++ b/ios/Core/Sources/LensCore/Approach.swift
+@@ -11,6 +11,8 @@ struct Approach {
+     static let gateAfterTowerSec = 2 * 60.0
+     static let nearFallbackSec = 6 * 60.0
+     static let gateInnerM = 250.0
++    /// 밥 장소는 반경 안에 이만큼 머물러야 들른 걸로 본다 (옆을 지나기만 하는 날은 안 알림)
++    static let foodStaySec = 60.0
+ 
+     struct Hit: Equatable {
+         var spot: Spot
+@@ -40,6 +42,8 @@ struct Approach {
+     private var lastFixAt: Date?
+     private var nearGateSec = 0.0
+     private var history: [(at: Date, d: Double)] = []
++    /// 밥 장소마다 반경 안에 처음 들어온 때 (나가면 지운다)
++    private var foodSince: [String: Date] = [:]
+ 
+     init(_ now: Date) {
+         startedAt = now
+@@ -94,6 +98,14 @@ struct Approach {
+             // 건물 안은 위치가 흐리니 정확도만큼 너그럽게 본다
+             case .food, .tower: ok = d <= r + min(acc, 50) && acc <= 100
+             }
++            if g.kind == .food {
++                guard ok else { foodSince[g.id] = nil; continue }
++                let since = foodSince[g.id] ?? now
++                foodSince[g.id] = since
++                guard now.timeIntervalSince(since) >= Approach.foodStaySec else { continue }
++                hits.append(Hit(spot: g, reason: "\(Int(d))m, 정확도 \(Int(acc))m, \(Int(now.timeIntervalSince(since)))초 머묾"))
++                continue
++            }
+             if ok { hits.append(Hit(spot: g, reason: "\(Int(d))m, 정확도 \(Int(acc))m")) }
+         }
+         // 타워 지점이 없을 때만: 게이트 250m 안에 6분째면 알린다

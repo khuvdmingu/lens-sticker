@@ -75,6 +75,25 @@ enum Plan {
         "\(dayKey(now))@\(roundAt(s, now).map { String($0.from) } ?? "-")"
     }
 
+    /// 시간대나 장소를 바꿔 지금 차례 이름표가 바뀌었을 때, 같은 때를 가리키면 새 이름표 (안드로이드 Plan.carry).
+    /// 그러지 않으면 9시 반에 '5시에서 12시'를 '6시에서 10시'로 바꾸는 순간 끝난 차례가 처음부터 다시 울린다
+    static func carry(_ before: Snap, _ after: Snap, _ now: Date) -> String? {
+        guard let old = roundAt(before, now), let new = roundAt(after, now) else { return nil }
+        let key = roundKey(after, now)
+        guard key != roundKey(before, now) else { return nil }
+        return old.from < new.to && new.from < old.to ? key : nil
+    }
+
+    /// [carry] 를 적용한 저장값: '다 알렸어요'와 '알린 단계' 기록을 새 이름표로 옮긴다
+    static func carried(_ before: Snap, _ after: Snap, _ now: Date) -> Snap {
+        guard let key = carry(before, after, now) else { return after }
+        let old = roundKey(before, now)
+        var s = after
+        if before.remindedRound == old, s.remindedRound == old { s.remindedRound = key }
+        if before.stageRound == old, s.stageRound == old { s.stageRound = key }
+        return s
+    }
+
     /// 이번 차례에서 마지막으로 알릴 단계. 시간이 이미 끝난 장소는 기다리지 않는다
     static func finalKind(_ s: Snap, _ now: Date) -> Kind? {
         guard let r = roundAt(s, now) else { return nil }

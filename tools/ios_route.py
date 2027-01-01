@@ -30,6 +30,10 @@ if __name__ == "__main__":
     route = parse(text)
     if len(route["spots"]) != text.count("Gate(\""):
         sys.exit("error: DefaultRoute.kt 를 다 읽지 못했어요 (%d곳)" % len(route["spots"]))
+    # 장소는 종류와 이름으로 찾는다. 겹치면 하나만 감시되고 하나만 고쳐지니 빌드를 멈춘다 (이름은 출력하지 않는다)
+    keys = [(p["kind"], p["name"]) for p in route["spots"]]
+    if len(set(keys)) != len(keys):
+        sys.exit("error: DefaultRoute.kt 에 같은 종류, 같은 이름인 장소가 %d곳 겹쳐요" % (len(keys) - len(set(keys))))
     out = Path(sys.argv[1])
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")

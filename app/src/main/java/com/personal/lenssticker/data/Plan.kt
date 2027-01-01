@@ -81,6 +81,19 @@ object Plan {
     /** 차례 이름표. 오늘 알린 단계와 '다 알렸어요'를 이것으로 적어서, 다음 차례에는 처음부터 다시 알린다 */
     fun roundKey(s: Snap, now: LocalDateTime): String = "${now.toLocalDate()}@${roundAt(s, now)?.from ?: "-"}"
 
+    /**
+     * 시간대나 장소를 바꿔서 지금 차례 이름표가 바뀌었을 때, 같은 때를 가리키면 새 이름표를 준다 (아니면 null).
+     * 차례 이름표는 시작 분으로 만들어서, 9시 반에 '5시에서 12시'를 '6시에서 10시'로 바꾸면 이미 끝난 차례가
+     * 새 차례로 보여 처음부터 다시 울렸다. 바꾸기 전과 뒤의 차례가 겹치면 같은 차례로 보고 기록을 옮긴다.
+     */
+    fun carry(before: Snap, after: Snap, now: LocalDateTime): String? {
+        val old = roundAt(before, now) ?: return null
+        val new = roundAt(after, now) ?: return null
+        val key = roundKey(after, now)
+        if (key == roundKey(before, now)) return null
+        return if (old.from < new.to && new.from < old.to) key else null
+    }
+
     /** 이번 차례에서 마지막으로 알릴 단계. 시간이 이미 끝난 장소는 기다리지 않는다 */
     fun finalKind(s: Snap, now: LocalDateTime): Kind? {
         val r = roundAt(s, now) ?: return null
